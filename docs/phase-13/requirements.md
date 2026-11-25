@@ -12,6 +12,12 @@ authorization and Risk checks. Additive migration 73 packages the
 [basis contract](current-order-risk-source.md#historical-preparation-basis)
 for deployment. Its acceptance is separate from the published migration 72.
 
+The [fresh preparation Risk contract](current-order-risk-source.md#fresh-risk-before-successor-preparation)
+requires the existing order and debit to be counted once over the full current
+book. Its result stays bounded by the original reservation and Risk deadlines.
+Current source capture, authority validation and PREPARED persistence require
+their own PostgreSQL contract and acceptance.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is

@@ -195,6 +195,30 @@ privileges. The reader has no path to create attempts, reservations, grants,
 permits, dispatch or monetary effects. Publication requires the populated
 upgrade, redeploy, compiled restart, isolated reset and independent CI.
 
+## Fresh Risk before successor preparation
+
+The private calculator takes a historical basis and a separately captured
+current snapshot for the same untouched Spot BUY. The supported book head is
+the exact successor revision that contains the original hold. A replaced head,
+non-active reservation, changed rule identity, or missing position, order, cash
+or hold evidence fails closed. The historical Risk deadline and the database
+reservation expiry are checked independently. A fresh calculation cannot
+extend either.
+
+The calculator removes the exact matched target only from an in-memory copy
+used for the common budget projection. It reconciles the projected exposure,
+open orders, positions and spendable cash against the current snapshot that
+already includes the target. The common policy then rechecks current limits,
+rules, capabilities, loss, health, pauses, circuit state and market evidence.
+The retained debit must match the conservative price and rounded fee envelope.
+The calculation neither changes the frequency bucket nor writes another hold.
+
+This is arithmetic for a future server source. To use it, a restricted
+PostgreSQL operation must attest the current heads, captures, order state and
+authorization in the same bounded transaction. The calculator cannot prove
+their provenance or commit a PREPARED record. The financial dispatch gate is
+still disabled.
+
 ## Acceptance boundary
 
 Tests cover genuine durable target authentication, count-once semantics, current

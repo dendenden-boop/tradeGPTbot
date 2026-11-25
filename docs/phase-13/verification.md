@@ -1,5 +1,30 @@
 # PHASE 13 verification
 
+## Fresh Risk calculation for one reserved successor — 25 November 2026
+
+Work is isolated from the verified PR 80 source at
+`4d997e5f6583ec7911612cd532abea6ab6d989f5`. The first RED run found no
+calculator. Three later cases reproduced expiry conflation, unverified
+liquidity and an available-cash limit that passed using the aggregate fee but
+failed after conservative per-lot rounding. The current 357 targeted tests
+passed, including 23 new scenarios covering exact count-once accounting,
+changed policy and rules, paused or unhealthy sources, UNKNOWN holds and the
+original deadlines.
+
+On Windows, all 6,776 unit and 41 HTTP tests passed. Changed-file formatting,
+documentation checks, repository lint, type checking and the compiled Paper
+Engine build passed.
+
+The two Windows PostgreSQL 17.11 historical-reader cases passed with migration
+73 applied. The database reservation expiry matched the decoded historical
+result. Populated 72→73 upgrade, redeploy, compiled reopen and empty reset
+passed. The successful report and server log were retained and its scratch
+cluster was removed.
+
+The independent CI of PR 80 applies to its original SHA. The new calculation
+is local and the fresh PostgreSQL capture, authorization and PREPARED journal
+are pending. PHASE 13 remains IN_PROGRESS.
+
 ## Additive migration 73 for the historical preparation basis — 25 November 2026
 
 Both migration contract tests failed before migration 73 was added. They now

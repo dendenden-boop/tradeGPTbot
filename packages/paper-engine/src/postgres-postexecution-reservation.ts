@@ -122,6 +122,7 @@ function verifyCommitment(packet: Proof, request: PaperCurrentOrderRiskRequest, 
     target: source.value.target,
     previousRevision: basis.book.revision,
     originalValidUntil: basis.certificate.validUntil,
+    reservationExpiresAt: certificate.expiresAt,
     state: reduction.state,
   };
 }
@@ -230,6 +231,7 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
             target: verified.target,
             appliedAt,
             originalValidUntil: verified.originalValidUntil,
+            reservationExpiresAt: verified.reservationExpiresAt,
             hold: packet.event.hold,
             watermark: packet.watermark,
             book: {

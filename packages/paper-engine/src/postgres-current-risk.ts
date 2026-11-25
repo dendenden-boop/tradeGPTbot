@@ -74,6 +74,26 @@ const D = Decimal.clone({
   toExpPos: 100,
   crypto: false,
 });
+type DisplayedLevel = Readonly<{ price: string; quantity: string }>;
+
+/** Internal liquidity arithmetic shared by both certified PAPER stages. */
+export function calculatePaperCurrentLiquidity(
+  bid: DisplayedLevel,
+  ask: DisplayedLevel,
+  tradeQuantity: string,
+  stepSize: string,
+  participationRate: string,
+) {
+  return D.min(bid.quantity, ask.quantity, tradeQuantity)
+    .mul(participationRate)
+    .div(stepSize)
+    .floor()
+    .mul(stepSize)
+    .mul(D.min(bid.price, ask.price))
+    .toDecimalPlaces(18, Decimal.ROUND_FLOOR)
+    .toFixed();
+}
+
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 function fail(code = 'EVIDENCE'): never {
@@ -383,15 +403,13 @@ function decodeCertificate(raw: unknown, request: PaperCurrentRiskRequest, now: 
     ),
     bid = s.snapshot.book.bids[0]!,
     ask = s.snapshot.book.asks[0]!,
-    quantity = D.min(bid.quantity, ask.quantity, s.trade.trade.quantity)
-      .mul(s.cfg.model.participationRate)
-      .div(s.snapshot.record.rules.stepSize)
-      .floor()
-      .mul(s.snapshot.record.rules.stepSize),
-    liquidity = quantity
-      .mul(D.min(bid.price, ask.price))
-      .toDecimalPlaces(18, Decimal.ROUND_FLOOR)
-      .toFixed();
+    liquidity = calculatePaperCurrentLiquidity(
+      bid,
+      ask,
+      s.trade.trade.quantity,
+      s.snapshot.record.rules.stepSize,
+      s.cfg.model.participationRate,
+    );
   if (!balance || balance.spendable === null) fail();
   const snapshot = riskEvaluationInputSchema.shape.snapshot.parse({
     binding,

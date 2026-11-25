@@ -35,12 +35,17 @@ it('phase13 successor basis reopens the exact reserved book without renewing Ris
     expect(executed.kind).toBe('COMMITTED');
     const effects = await startFixtureEffects(tenant);
     const basis = await writer.readPreparationBasis(input, startIo());
+    const { rows: expiry } = await startFixtureSql<{ expires_ms: string }>(
+      'SELECT floor(extract(epoch FROM "expiresAt")*1000)::text expires_ms FROM public.risk_reservation WHERE id=$1 AND "tenantId"=$2',
+      [receipt.reservationId, tenant],
+    );
     expect(basis).toMatchObject({
       kind: 'PAPER_POSTEXECUTION_PREPARATION_BASIS',
       receipt,
       target: { ...input.target, status: 'CREATED', orderVersion: 0 },
       book: { id: receipt.bookId, revision: receipt.revision },
       hold: { id: receipt.debits[0].holdId, amount: receipt.debits[0].amount },
+      reservationExpiresAt: Number(expiry[0]?.expires_ms),
     });
     expect(basis?.book.state.holds).toContainEqual(basis?.hold);
     await writer.close();
