@@ -16,9 +16,9 @@ The [fresh preparation Risk contract](current-order-risk-source.md#fresh-risk-be
 requires the existing order and debit to be counted once over the full current
 book. Its result stays bounded by the original reservation and Risk deadlines.
 An isolated PostgreSQL diagnostic now covers the historical hold, current
-authorization, controls, rule, policies and runtime in one transaction. Fresh
-market and UTC loss capture, PREPARED persistence and independent CI are still
-required.
+authorization, controls, rule, policies, runtime, snapshot and trade in one
+transaction. UTC loss capture, PREPARED persistence and independent CI are
+still required.
 
 ## Historical restricted-owner acceptance checkpoint
 

@@ -1,5 +1,38 @@
 # PHASE 13 verification
 
+## Market capture for successor preparation — 27 November 2026
+
+The RED unit result reproduced rejection of a preparation packet with current
+market evidence. The new packet carries the exact durable book, ticker and
+trade references under the existing market-partition locks. The port verifies
+hashes, lossless revisions, instrument and rule binding, and original market
+clocks. It rejects invalid evidence and uses the oldest selected market clock
+when bounding validity.
+
+All 6,777 unit tests and 41 HTTP tests passed on Windows. The focused test
+also checked expiry of a trade publication during COMMIT. Changed-file
+formatting, documentation checks, lint, type checking and the Paper Engine
+build passed.
+
+The first native bid-conflict test reached the original Risk deadline before
+it isolated ticker comparison. A shorter case then reproduced the defect on
+PostgreSQL. The reader returned evidence for two observations at the same
+native time with identical last prices and different bids. The comparison now
+covers the complete ticker content apart from receipt and exchange clocks.
+
+Five isolated scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`,
+Prisma migration 73 and the owner-installed diagnostic SQL. They verified
+selection of a newer book, the existing trade, an unchanged snapshot lease
+after an equivalent ticker duplicate, rejection of conflicting equal-time
+ticker data and rejection of a trade gap. The earlier authority, policy and
+uncertain-COMMIT cases also passed. Retained financial effects stayed equal.
+Populated upgrade, redeploy, compiled historical reopen and empty reset
+passed. The successful reports and verified server log were retained before
+removing the temporary cluster.
+
+This checkpoint leaves UTC loss integration, PREPARED persistence and
+independent CI open. PHASE 13 remains IN_PROGRESS.
+
 ## PostgreSQL preflight for one reserved successor — 27 November 2026
 
 The first RED unit result found no preparation-prerequisites reader. A second

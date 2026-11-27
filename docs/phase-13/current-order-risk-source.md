@@ -216,20 +216,22 @@ The calculation neither changes the frequency bucket nor writes another hold.
 The diagnostic PostgreSQL preflight uses the existing restricted
 reconciliation RPC. One bounded transaction holds the admission GLOBAL and
 tenant locks while it authenticates the original scope and authorization
-epochs, then locks the account, book, selected order, reservation and current
-rule. It reads the current policy heads and runtime observation and checks
-control state while those locks are held. The TypeScript port checks the
-result against the original commitment, current policy hashes and runtime
-binding. The result expires at the earliest historical, reservation, rule or
-runtime deadline. A lost COMMIT returns uncertainty.
+epochs. It takes shared locks on the stored execution's snapshot and trade
+partitions before locking catalog rows. The port authenticates the selected
+order, reservation, book, current policy heads, runtime observation and market
+publications while those locks are held. Both publications must bind the
+current rule and the same instrument. Missing heads, gaps and conflicting
+ticker observations fail closed.
 
-The complete current source still needs fresh market and UTC loss evidence
-under the same transaction locks before it can call the calculator. The market
-capture must retain the publisher's logical-key lock order and reject conflicting
-ticker revisions. The loss capture must reconcile the executed balances and
-external flows through the current UTC baseline. The successor hold leaves the
-book's economic balances intact. PREPARED persistence and financial dispatch
-remain disabled for this path.
+A later equivalent ticker observation leaves the selected book and trade clocks
+intact. The result expires at the earliest historical, reservation, rule,
+runtime or market deadline. A lost COMMIT returns uncertainty.
+
+The complete current source still needs UTC loss evidence under the same
+transaction locks before it can call the calculator. The loss capture must
+reconcile the executed balances and external flows through the current UTC
+baseline. The successor hold leaves the book's economic balances intact.
+PREPARED persistence and financial dispatch remain disabled for this path.
 
 ## Acceptance boundary
 

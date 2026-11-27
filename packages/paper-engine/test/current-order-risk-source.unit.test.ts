@@ -304,9 +304,27 @@ it('reopens the postexecution preparation basis at its original reservation time
 it('reads current preparation prerequisites with the historical basis in one transaction', async () => {
   const { request, proof } = await postexecutionProof();
   const original = JSON.parse(proof.evidence.result.certificate.text) as {
-    source: { policies: unknown; runtime: unknown; market: { snapshot: { text: string } } };
+    source: {
+      policies: unknown;
+      runtime: unknown;
+      market: {
+        snapshot: { text: string; hash: string };
+        trade: { text: string; hash: string };
+      };
+    };
     expiresAt: number;
   };
+  const snapshot = JSON.parse(original.source.market.snapshot.text) as {
+    id: string;
+    expectedRevision: string;
+    ticker: { exchangeTime: number };
+    record: { rules: Record<string, unknown> };
+  };
+  const trade = JSON.parse(original.source.market.trade.text) as {
+    id: string;
+    expectedRevision: string;
+  };
+  const { market } = original.source;
   const port = await createPostgresPaperPostexecutionReservation(options);
   try {
     const capturedAt = proof.event.timestamp;
@@ -316,11 +334,7 @@ it('reads current preparation prerequisites with the historical basis in one tra
       kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS',
       basis: { ...proof, kind: 'PAPER_POSTEXECUTION_BASIS' },
       capturedAt,
-      rule: (
-        JSON.parse(original.source.market.snapshot.text) as {
-          record: { rules: Record<string, unknown> };
-        }
-      ).record.rules,
+      rule: snapshot.record.rules,
       order: { ...request.target, status: 'CREATED', orderVersion: 0 },
       reservation: {
         id: proof.receipt.reservationId,
@@ -336,6 +350,19 @@ it('reads current preparation prerequisites with the historical basis in one tra
       },
       policies: original.source.policies,
       runtime: original.source.runtime,
+      market: {
+        snapshot: {
+          ...market.snapshot,
+          id: snapshot.id,
+          revision: (BigInt(snapshot.expectedRevision) + 1n).toString(),
+        },
+        trade: {
+          ...market.trade,
+          id: trade.id,
+          revision: (BigInt(trade.expectedRevision) + 1n).toString(),
+        },
+        latestTickerAt: snapshot.ticker.exchangeTime,
+      },
     };
     fake.payload = fresh;
     const result = await port.readPreparationPrerequisites(request, io());
@@ -343,6 +370,11 @@ it('reads current preparation prerequisites with the historical basis in one tra
       kind: 'PAPER_POSTEXECUTION_PREPARATION_PREREQUISITES',
       capturedAt,
       basis: { receipt: proof.receipt },
+      market: {
+        snapshot: { id: snapshot.id },
+        trade: { id: trade.id },
+        latestTickerAt: snapshot.ticker.exchangeTime,
+      },
     });
     expect(Object.isFrozen(result?.policies)).toBe(true);
     expect(result).not.toHaveProperty('grant');
@@ -358,6 +390,43 @@ it('reads current preparation prerequisites with the historical basis in one tra
       'PAPER_ADMISSION_EVIDENCE',
     );
     expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = {
+      ...fresh,
+      market: { ...fresh.market, snapshot: { ...fresh.market.snapshot, hash: '0'.repeat(64) } },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = {
+      ...fresh,
+      market: { ...fresh.market, trade: { ...fresh.market.trade, revision: '1' } },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = { ...fresh, market: { ...fresh.market, latestTickerAt: capturedAt + 1 } };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    const oldTrade = JSON.parse(fresh.market.trade.text) as { trade: Record<string, unknown> };
+    const staleText = canonical({
+      ...oldTrade,
+      trade: { ...oldTrade.trade, exchangeTime: capturedAt - 5_001 },
+    });
+    fake.payload = {
+      ...fresh,
+      market: {
+        ...fresh.market,
+        trade: {
+          ...fresh.market.trade,
+          text: staleText,
+          hash: createHash('sha256').update(staleText).digest('hex'),
+        },
+      },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EXPIRED',
+    );
     fake.payload = fresh;
     fake.commitFailure = true;
     await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
@@ -365,7 +434,45 @@ it('reads current preparation prerequisites with the historical basis in one tra
     );
     fake.commitFailure = false;
     fake.commitAt = capturedAt + 20;
-    fake.payload = { ...fresh, rule: { ...fresh.rule, expiresAt: fake.commitAt } };
+    const expiringRules = { ...fresh.rule, expiresAt: fake.commitAt };
+    const expiringMarket = Object.fromEntries(
+      Object.entries({ snapshot: fresh.market.snapshot, trade: fresh.market.trade }).map(
+        ([kind, ref]) => {
+          const content = JSON.parse(ref.text) as { record: Record<string, unknown> };
+          const text = canonical({
+            ...content,
+            record: { ...content.record, rules: expiringRules },
+          });
+          return [kind, { ...ref, text, hash: createHash('sha256').update(text).digest('hex') }];
+        },
+      ),
+    );
+    fake.payload = {
+      ...fresh,
+      rule: expiringRules,
+      market: { ...fresh.market, ...expiringMarket },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EXPIRED',
+    );
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    // A market clock can close the same read even when the rule is still current.
+    vi.mocked(Date.now).mockReturnValue(capturedAt);
+    const finiteTrade = canonical({
+      ...oldTrade,
+      trade: { ...oldTrade.trade, exchangeTime: capturedAt + 20 - 5_001 },
+    });
+    fake.payload = {
+      ...fresh,
+      market: {
+        ...fresh.market,
+        trade: {
+          ...fresh.market.trade,
+          text: finiteTrade,
+          hash: createHash('sha256').update(finiteTrade).digest('hex'),
+        },
+      },
+    };
     await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
       'PAPER_ADMISSION_EXPIRED',
     );

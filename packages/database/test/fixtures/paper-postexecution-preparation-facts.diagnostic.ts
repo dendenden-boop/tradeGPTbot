@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
+import { parseDecimal } from '@ctp/exchange-core';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
 import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
 import {
@@ -109,6 +110,102 @@ it('phase13 successor prerequisites returns uncertainty after lost COMMIT and re
   } finally {
     await reader?.close();
     await proxy.close();
+    await writer.close();
+  }
+});
+
+it('phase13 successor prerequisites reads a newer book and preserves its lease after an equivalent ticker update', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const { tenantId } = f.c.owner;
+  const input = { source: request.source, target: request.target, key: 'market-' + randomUUID() };
+  const writer = await open();
+  try {
+    await writer.reserve(input, startIo());
+    const effects = await startFixtureEffects(tenantId);
+    const initial = await writer.readPreparationPrerequisites(input, startIo());
+    const head = await f.snapshots.read(f.f.s.key, startIo());
+    const next = structuredClone(head.publication);
+    next.id = randomUUID();
+    next.expectedRevision = head.revision;
+    next.timestamp = Date.now();
+    for (const value of [next.book, next.ticker])
+      value.exchangeTime = value.receivedAt = next.timestamp;
+    if (next.book.sourceSequence !== null)
+      next.book.sourceSequence = (BigInt(next.book.sourceSequence) + 1n).toString();
+    expect((await f.snapshots.publish(next, startIo())).status).toBe('APPLIED');
+    const facts = await writer.readPreparationPrerequisites(input, startIo());
+    expect(facts?.market.snapshot.id).toBe(next.id);
+    expect(facts?.market.trade.id).toBe(initial?.market.trade.id);
+    expect(facts!.validUntil).toBeLessThanOrEqual(facts!.basis.originalValidUntil);
+    const duplicate = structuredClone(next);
+    duplicate.id = randomUUID();
+    duplicate.expectedRevision = facts!.market.snapshot.revision;
+    duplicate.timestamp = Date.now();
+    duplicate.ticker.exchangeTime = duplicate.ticker.receivedAt = duplicate.timestamp;
+    expect((await f.snapshots.publish(duplicate, startIo())).status).toBe('DUPLICATE');
+    const unchanged = await writer.readPreparationPrerequisites(input, startIo());
+    expect(unchanged?.market.snapshot).toEqual(facts?.market.snapshot);
+    expect(unchanged?.validUntil).toBe(facts?.validUntil);
+    expect(await startFixtureEffects(tenantId)).toEqual(effects);
+  } finally {
+    await writer.close();
+  }
+});
+
+it('phase13 successor prerequisites rejects conflicting bid data at the same native time', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const input = {
+    source: request.source,
+    target: request.target,
+    key: 'ticker-bid-' + randomUUID(),
+  };
+  const writer = await open();
+  try {
+    const head = await f.snapshots.read(f.f.s.key, startIo());
+    const duplicate = structuredClone(head.publication);
+    duplicate.id = randomUUID();
+    duplicate.expectedRevision = head.revision;
+    duplicate.timestamp = Date.now();
+    duplicate.ticker.exchangeTime = duplicate.ticker.receivedAt = duplicate.timestamp;
+    expect((await f.snapshots.publish(duplicate, startIo())).status).toBe('DUPLICATE');
+    const conflict = structuredClone(duplicate);
+    conflict.id = randomUUID();
+    // A matching last price alone does not make two ticker observations equal.
+    conflict.ticker.bid = { state: 'AVAILABLE', value: parseDecimal('9.9') };
+    expect(conflict.ticker.bid).not.toEqual(duplicate.ticker.bid);
+    expect((await f.snapshots.publish(conflict, startIo())).status).toBe('DUPLICATE');
+    await writer.reserve(input, startIo());
+    await expect(writer.readPreparationPrerequisites(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+  } finally {
+    await writer.close();
+  }
+});
+
+it('phase13 successor prerequisites rejects a durable trade gap without returning the previous trade', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const input = { source: request.source, target: request.target, key: 'gap-' + randomUUID() };
+  const writer = await open();
+  try {
+    await writer.reserve(input, startIo());
+    const { key } = f.f.p;
+    const head = await f.trades.read(key, startIo());
+    await f.trades.publish(
+      {
+        kind: 'GAP',
+        id: randomUUID(),
+        key,
+        expectedRevision: head.revision,
+        timestamp: Date.now(),
+        reason: 'TEST_SOURCE_GAP',
+      },
+      startIo(),
+    );
+    await expect(writer.readPreparationPrerequisites(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+  } finally {
     await writer.close();
   }
 });

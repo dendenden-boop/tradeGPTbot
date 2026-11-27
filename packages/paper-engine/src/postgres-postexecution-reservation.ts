@@ -6,15 +6,22 @@ import {
   timestampSchema,
   tradingRulesSchema,
 } from '@ctp/exchange-core';
+import {
+  marketSnapshotPublicationSchema,
+  marketSnapshotReceiptSchema,
+  marketTradePublicationSchema,
+} from '@ctp/market-data';
 import { canonical, holdSchema, reducePortfolio } from '@ctp/portfolio';
 import { intersectRiskLimits, policyHeadSchema } from '@ctp/risk-engine';
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
 import type { PaperFundingIo } from './funding-domain.js';
+import { preparePaperFrame, type PaperModel } from './model.js';
 import {
   decodePaperCurrentOrderRiskEvidence,
   lookupPaperCurrentOrderRiskRequest,
   type PaperCurrentOrderRiskRequest,
+  type PaperCurrentOrderRiskSource,
 } from './postgres-current-order-risk.js';
 import { validatePaperCurrentRiskJson } from './postgres-current-risk.js';
 import { decodePaperRuntimeSource, paperRuntimeDependencies } from './runtime-domain.js';
@@ -80,6 +87,17 @@ const replySchema = z.discriminatedUnion('kind', [
 ]);
 const historical = z.strictObject({ kind: z.literal('PAPER_POSTEXECUTION_BASIS'), ...proof });
 const basisSchema = z.discriminatedUnion('kind', [missing, historical]);
+const publication = z.strictObject({
+  id: uuid,
+  revision: marketSnapshotReceiptSchema.shape.revision,
+  hash: digest,
+  text: z.string().min(1).max(1048576),
+});
+const preparationMarket = z.strictObject({
+  snapshot: publication,
+  trade: publication,
+  latestTickerAt: timestampSchema,
+});
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -104,6 +122,7 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
     policies: z.tuple([policyHeadSchema, policyHeadSchema]),
     rule: tradingRulesSchema,
     runtime: z.unknown(),
+    market: preparationMarket,
   }),
 ]);
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
@@ -214,6 +233,83 @@ function decodeBasis(
   });
 }
 
+function decodePreparationMarket(
+  wire: z.infer<typeof preparationMarket>,
+  target: PaperCurrentOrderRiskSource['target'],
+  rule: z.infer<typeof tradingRulesSchema>,
+  model: PaperModel,
+  valuationAsset: string,
+  capturedAt: number,
+  age: number,
+) {
+  const { snapshot: snapshotRef, trade: tradeRef, latestTickerAt } = wire;
+  if (hash(snapshotRef.text) !== snapshotRef.hash || hash(tradeRef.text) !== tradeRef.hash) fail();
+  const snapshot = marketSnapshotPublicationSchema.parse(JSON.parse(snapshotRef.text));
+  const trade = marketTradePublicationSchema.parse(JSON.parse(tradeRef.text));
+  if (
+    snapshot.kind !== 'SNAPSHOT' ||
+    trade.kind !== 'TRADE' ||
+    snapshot.id !== snapshotRef.id ||
+    trade.id !== tradeRef.id ||
+    BigInt(snapshot.expectedRevision) + 1n !== BigInt(snapshotRef.revision) ||
+    BigInt(trade.expectedRevision) + 1n !== BigInt(tradeRef.revision) ||
+    snapshot.key.dbInstrumentId !== target.dbInstrumentId ||
+    snapshot.key.dbRuleId !== target.dbRuleId ||
+    snapshot.key.instrumentId !== target.command.instrumentId ||
+    canonical(snapshot.key) !== canonical(trade.key) ||
+    canonical(snapshot.record) !== canonical(trade.record) ||
+    canonical(snapshot.record.rules) !== canonical(rule) ||
+    snapshot.record.instrument.quoteAsset !== valuationAsset ||
+    snapshot.ticker.last.state !== 'AVAILABLE' ||
+    snapshot.ticker.exchangeTime === null ||
+    latestTickerAt < snapshot.ticker.exchangeTime ||
+    latestTickerAt > capturedAt
+  )
+    fail();
+
+  const clocks = [
+    snapshot.timestamp,
+    snapshot.ticker.exchangeTime,
+    snapshot.ticker.receivedAt,
+    snapshot.book.receivedAt,
+    trade.timestamp,
+    trade.trade.exchangeTime,
+    trade.trade.receivedAt,
+  ];
+  if (snapshot.book.exchangeTime !== null) clocks.push(snapshot.book.exchangeTime);
+  if (
+    clocks.some((at) => at > capturedAt) ||
+    trade.trade.exchangeTime > trade.timestamp ||
+    trade.trade.receivedAt > trade.timestamp
+  )
+    fail();
+  const validUntil = Math.min(...clocks.map((at) => at + age + 1));
+  if (capturedAt >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
+  preparePaperFrame({
+    now: capturedAt,
+    model,
+    record: snapshot.record,
+    book: snapshot.book,
+    trade: trade.trade,
+  });
+  return {
+    snapshot: {
+      id: snapshotRef.id,
+      hash: snapshotRef.hash,
+      revision: snapshotRef.revision,
+      publication: snapshot,
+    },
+    trade: {
+      id: tradeRef.id,
+      hash: tradeRef.hash,
+      revision: tradeRef.revision,
+      publication: trade,
+    },
+    latestTickerAt,
+    validUntil,
+  };
+}
+
 function decodePrerequisites(
   raw: unknown,
   key: string,
@@ -271,15 +367,23 @@ function decodePrerequisites(
     fail();
   if (runtime.blockedBy.length > 0) throw Error('PAPER_ADMISSION_LIMIT');
 
-  const age = Math.min(
-    effective.maxEvidenceAgeMs,
-    runtime.configuration.configuration.model.maxEvidenceAgeMs,
+  const { model } = runtime.configuration.configuration;
+  const age = Math.min(effective.maxEvidenceAgeMs, model.maxEvidenceAgeMs);
+  const market = decodePreparationMarket(
+    packet.market,
+    target,
+    rule,
+    model,
+    effective.valuationAsset,
+    capturedAt,
+    age,
   );
   const validUntil = Math.min(
     basis.originalValidUntil,
     reservation.expiresAt,
     rule.expiresAt,
     runtime.validUntil,
+    market.validUntil,
     ...paperRuntimeDependencies.map((name) => runtime.health[name].asOf + age + 1),
   );
   if (Date.now() >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
@@ -294,6 +398,7 @@ function decodePrerequisites(
     rule,
     policies: { platform, user, effective },
     runtime,
+    market,
   });
 }
 
@@ -372,7 +477,7 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
         }
       });
     },
-    /** Private preflight for fresh Risk. Market, loss and PREPARED are separate. */
+    /** Private preflight for fresh Risk. UTC loss and PREPARED are separate. */
     async readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
       const { request, key } = lookup(raw);
       const result = await database.transaction(
