@@ -15,8 +15,10 @@ for deployment. Its acceptance is separate from the published migration 72.
 The [fresh preparation Risk contract](current-order-risk-source.md#fresh-risk-before-successor-preparation)
 requires the existing order and debit to be counted once over the full current
 book. Its result stays bounded by the original reservation and Risk deadlines.
-Current source capture, authority validation and PREPARED persistence require
-their own PostgreSQL contract and acceptance.
+An isolated PostgreSQL diagnostic now covers the historical hold, current
+authorization, controls, rule, policies and runtime in one transaction. Fresh
+market and UTC loss capture, PREPARED persistence and independent CI are still
+required.
 
 ## Historical restricted-owner acceptance checkpoint
 

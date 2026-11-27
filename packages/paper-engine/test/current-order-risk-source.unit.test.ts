@@ -23,6 +23,7 @@ const fake = vi.hoisted<{
   orderProof: unknown;
   commitmentProof: unknown;
   commitFailure: boolean;
+  commitAt?: number;
 }>(() => ({
   queries: [],
   requests: [],
@@ -65,6 +66,8 @@ vi.mock('pg', () => ({
         };
       }
       if (text === 'COMMIT' && fake.commitFailure) throw Error('private lost COMMIT');
+      if (text === 'COMMIT' && fake.commitAt !== undefined)
+        vi.mocked(Date.now).mockReturnValue(fake.commitAt);
       return { rows: [] };
     }
   },
@@ -298,6 +301,80 @@ it('reopens the postexecution preparation basis at its original reservation time
   }
 });
 
+it('reads current preparation prerequisites with the historical basis in one transaction', async () => {
+  const { request, proof } = await postexecutionProof();
+  const original = JSON.parse(proof.evidence.result.certificate.text) as {
+    source: { policies: unknown; runtime: unknown; market: { snapshot: { text: string } } };
+    expiresAt: number;
+  };
+  const port = await createPostgresPaperPostexecutionReservation(options);
+  try {
+    const capturedAt = proof.event.timestamp;
+    fake.queries = [];
+    fake.requests = [];
+    const fresh = {
+      kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS',
+      basis: { ...proof, kind: 'PAPER_POSTEXECUTION_BASIS' },
+      capturedAt,
+      rule: (
+        JSON.parse(original.source.market.snapshot.text) as {
+          record: { rules: Record<string, unknown> };
+        }
+      ).record.rules,
+      order: { ...request.target, status: 'CREATED', orderVersion: 0 },
+      reservation: {
+        id: proof.receipt.reservationId,
+        decisionId: proof.receipt.decisionId,
+        status: 'ACTIVE',
+        revision: '1',
+        expiresAt: original.expiresAt,
+      },
+      book: {
+        id: proof.receipt.bookId,
+        revision: proof.receipt.revision,
+        stateHash: proof.book.stateHash,
+      },
+      policies: original.source.policies,
+      runtime: original.source.runtime,
+    };
+    fake.payload = fresh;
+    const result = await port.readPreparationPrerequisites(request, io());
+    expect(result).toMatchObject({
+      kind: 'PAPER_POSTEXECUTION_PREPARATION_PREREQUISITES',
+      capturedAt,
+      basis: { receipt: proof.receipt },
+    });
+    expect(Object.isFrozen(result?.policies)).toBe(true);
+    expect(result).not.toHaveProperty('grant');
+    expect(fake.requests).toEqual([
+      { ...request, kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' },
+    ]);
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    fake.payload = {
+      ...fresh,
+      book: { id: proof.receipt.bookId, revision: '99', stateHash: proof.book.stateHash },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = fresh;
+    fake.commitFailure = true;
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_UNCERTAIN',
+    );
+    fake.commitFailure = false;
+    fake.commitAt = capturedAt + 20;
+    fake.payload = { ...fresh, rule: { ...fresh.rule, expiresAt: fake.commitAt } };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EXPIRED',
+    );
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+  } finally {
+    await port.close();
+  }
+});
+
 it.each([
   'receipt-only',
   'wrong-key',
@@ -382,6 +459,7 @@ beforeEach(() => {
     orderProof: { rulesAllowed: true, capabilityReady: true },
     commitmentProof: undefined,
     commitFailure: false,
+    commitAt: undefined,
   });
 });
 afterEach(async () => {

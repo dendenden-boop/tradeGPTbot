@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
-import { immutable, positiveAmountSchema, timestampSchema } from '@ctp/exchange-core';
+import {
+  immutable,
+  positiveAmountSchema,
+  sameMarketScope,
+  timestampSchema,
+  tradingRulesSchema,
+} from '@ctp/exchange-core';
 import { canonical, holdSchema, reducePortfolio } from '@ctp/portfolio';
+import { intersectRiskLimits, policyHeadSchema } from '@ctp/risk-engine';
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
 import type { PaperFundingIo } from './funding-domain.js';
@@ -10,6 +17,7 @@ import {
   type PaperCurrentOrderRiskRequest,
 } from './postgres-current-order-risk.js';
 import { validatePaperCurrentRiskJson } from './postgres-current-risk.js';
+import { decodePaperRuntimeSource, paperRuntimeDependencies } from './runtime-domain.js';
 
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
 const uuid = z.uuid().refine((id) => id === id.toLowerCase());
@@ -70,9 +78,33 @@ const replySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('REPLAYED'), receipt: receiptSchema }),
   written,
 ]);
-const basisSchema = z.discriminatedUnion('kind', [
+const historical = z.strictObject({ kind: z.literal('PAPER_POSTEXECUTION_BASIS'), ...proof });
+const basisSchema = z.discriminatedUnion('kind', [missing, historical]);
+const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
-  z.strictObject({ kind: z.literal('PAPER_POSTEXECUTION_BASIS'), ...proof }),
+  z.strictObject({
+    kind: z.literal('PAPER_POSTEXECUTION_PREPARATION_FACTS'),
+    basis: historical,
+    capturedAt: timestampSchema,
+    order: z.strictObject({
+      orderId: uuid,
+      intentId: uuid,
+      commandHash: digest,
+      status: z.literal('CREATED'),
+      orderVersion: z.literal(0),
+    }),
+    book: z.strictObject({ id: uuid, revision: receiptSchema.shape.revision, stateHash: digest }),
+    reservation: z.strictObject({
+      id: uuid,
+      decisionId: uuid,
+      status: z.literal('ACTIVE'),
+      revision: z.literal('1'),
+      expiresAt: timestampSchema,
+    }),
+    policies: z.tuple([policyHeadSchema, policyHeadSchema]),
+    rule: tradingRulesSchema,
+    runtime: z.unknown(),
+  }),
 ]);
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
 type Receipt = z.infer<typeof receiptSchema>;
@@ -152,6 +184,119 @@ function requireReceipt(receipt: Receipt, key: string, { target }: PaperCurrentO
     fail();
 }
 
+function decodeBasis(
+  packet: z.infer<typeof historical>,
+  key: string,
+  request: PaperCurrentOrderRiskRequest,
+  now: number,
+) {
+  requireReceipt(packet.receipt, key, request);
+  const appliedAt = packet.event.timestamp;
+  if (appliedAt > now) fail();
+  const verified = verifyCommitment(packet, request, appliedAt);
+  return immutable({
+    kind: 'PAPER_POSTEXECUTION_PREPARATION_BASIS' as const,
+    receipt: packet.receipt,
+    target: verified.target,
+    appliedAt,
+    originalValidUntil: verified.originalValidUntil,
+    reservationExpiresAt: verified.reservationExpiresAt,
+    hold: packet.event.hold,
+    watermark: packet.watermark,
+    book: {
+      id: packet.receipt.bookId,
+      revision: packet.receipt.revision,
+      previousRevision: verified.previousRevision,
+      previousHash: packet.book.previousHash,
+      stateHash: packet.book.stateHash,
+      state: verified.state,
+    },
+  });
+}
+
+function decodePrerequisites(
+  raw: unknown,
+  key: string,
+  request: PaperCurrentOrderRiskRequest,
+  now: number,
+) {
+  validatePaperCurrentRiskJson(raw);
+  const packet = prerequisitesSchema.parse(raw);
+  if (packet.kind === 'MISSING') {
+    if (packet.key !== key) fail();
+    return null;
+  }
+  const { order, book, reservation, rule, capturedAt } = packet;
+  const basis = decodeBasis(packet.basis, key, request, now);
+  const { receipt, target } = basis;
+  const { profile, externalAccountId } = request.source.admission.binding;
+  if (
+    capturedAt > now ||
+    capturedAt < basis.appliedAt ||
+    order.orderId !== target.orderId ||
+    order.intentId !== target.intentId ||
+    order.commandHash !== target.commandHash ||
+    book.id !== receipt.bookId ||
+    book.revision !== receipt.revision ||
+    book.stateHash !== basis.book.stateHash ||
+    reservation.id !== receipt.reservationId ||
+    reservation.decisionId !== receipt.decisionId ||
+    reservation.expiresAt !== basis.reservationExpiresAt ||
+    !sameMarketScope(rule.scope, profile) ||
+    rule.instrumentId !== target.command.instrumentId ||
+    rule.version !== target.command.ruleVersion ||
+    rule.effectiveAt > capturedAt
+  )
+    fail();
+  const [platform, user] = packet.policies;
+  if (
+    platform.scope.kind !== 'PLATFORM' ||
+    platform.mode !== 'PAPER' ||
+    user.scope.kind !== 'USER' ||
+    user.mode !== 'PAPER' ||
+    user.scope.tenantId !== target.owner.tenantId
+  )
+    fail();
+  const effective = intersectRiskLimits(platform.limits, user.limits);
+  const runtime = decodePaperRuntimeSource(packet.runtime, target.owner, now);
+  const { permissionEpoch, userSessionEpoch } = request.source.authorization;
+  if (
+    runtime.asOf > capturedAt ||
+    runtime.current.permissionEpoch !== permissionEpoch ||
+    runtime.current.userSessionEpoch !== userSessionEpoch ||
+    runtime.current.externalAccountId !== externalAccountId ||
+    !sameMarketScope(runtime.configuration.configuration.source, profile) ||
+    effective.valuationAsset !== runtime.configuration.configuration.valuationAsset
+  )
+    fail();
+  if (runtime.blockedBy.length > 0) throw Error('PAPER_ADMISSION_LIMIT');
+
+  const age = Math.min(
+    effective.maxEvidenceAgeMs,
+    runtime.configuration.configuration.model.maxEvidenceAgeMs,
+  );
+  const validUntil = Math.min(
+    basis.originalValidUntil,
+    reservation.expiresAt,
+    rule.expiresAt,
+    runtime.validUntil,
+    ...paperRuntimeDependencies.map((name) => runtime.health[name].asOf + age + 1),
+  );
+  if (Date.now() >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
+  return immutable({
+    kind: 'PAPER_POSTEXECUTION_PREPARATION_PREREQUISITES' as const,
+    capturedAt,
+    validUntil,
+    basis,
+    order,
+    book,
+    reservation,
+    rule,
+    policies: { platform, user, effective },
+    runtime,
+  });
+}
+
 /** Private server port. The receipt carries no execution authority. */
 export async function createPostgresPaperPostexecutionReservation(options: unknown) {
   const database = await openPaperAdmissionDatabase(options);
@@ -221,32 +366,47 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
             if (packet.key !== key) fail();
             return null;
           }
-          requireReceipt(packet.receipt, key, request);
-          const appliedAt = packet.event.timestamp;
-          if (appliedAt > Date.now()) fail();
-          const verified = verifyCommitment(packet, request, appliedAt);
-          return immutable({
-            kind: 'PAPER_POSTEXECUTION_PREPARATION_BASIS' as const,
-            receipt: packet.receipt,
-            target: verified.target,
-            appliedAt,
-            originalValidUntil: verified.originalValidUntil,
-            reservationExpiresAt: verified.reservationExpiresAt,
-            hold: packet.event.hold,
-            watermark: packet.watermark,
-            book: {
-              id: packet.receipt.bookId,
-              revision: packet.receipt.revision,
-              previousRevision: verified.previousRevision,
-              previousHash: packet.book.previousHash,
-              stateHash: packet.book.stateHash,
-              state: verified.state,
-            },
-          });
+          return decodeBasis(packet, key, request, Date.now());
         } catch {
           fail();
         }
       });
+    },
+    /** Private preflight for fresh Risk. Market, loss and PREPARED are separate. */
+    async readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
+      const { request, key } = lookup(raw);
+      const result = await database.transaction(
+        request.source.admission.binding.tenantId,
+        io,
+        async (sql) => {
+          const rows = await sql.query<{ result: unknown }>(
+            'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result',
+            [
+              canonical({
+                kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ',
+                key,
+                source: request.source,
+                target: request.target,
+              }),
+            ],
+          );
+          try {
+            if (rows.rows.length !== 1) fail();
+            return decodePrerequisites(rows.rows[0]!.result, key, request, Date.now());
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              ['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)
+            )
+              throw error;
+            if (error instanceof Error && error.message === 'PAPER_RUNTIME_STALE')
+              throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
+            fail();
+          }
+        },
+      );
+      if (result && Date.now() >= result.validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
+      return result;
     },
     close: database.close,
   });

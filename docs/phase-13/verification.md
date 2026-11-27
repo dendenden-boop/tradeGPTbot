@@ -1,5 +1,33 @@
 # PHASE 13 verification
 
+## PostgreSQL preflight for one reserved successor — 27 November 2026
+
+The first RED unit result found no preparation-prerequisites reader. A second
+RED result showed that a proof could expire while its read COMMIT was settling.
+The port now verifies the lease before and after COMMIT. It uses one restricted
+RPC to read the original commitment and current prerequisites and preserves the
+existing uncertain-COMMIT contract.
+
+All 114 targeted tests, 6,777 unit tests and 41 HTTP tests passed on Windows.
+Formatting for changed files, documentation checks, repository lint, type
+checking and the compiled Paper Engine build also passed.
+
+Both native scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`,
+migration 73 deployed by Prisma and the diagnostic SQL installed by the
+non-bypass owner. The restricted actor could execute reconciliation and could
+not invoke the private helper. The tests read the current policy after reopen,
+proved the original hold and stable financial effect counts, recovered from a
+lost COMMIT and rejected paused state, a retired rule and a changed session
+epoch. Populated upgrade, redeploy, compiled historical reopen and empty reset
+also passed. The successful reports and checksum-verified log were kept before
+removing the scratch cluster.
+
+The [diagnostic SQL](../../packages/database/test/fixtures/paper-postexecution-preparation-facts.sql)
+is tested by `vitest.postexecution-prerequisites.config.ts` after a disposable
+database has all 73 migrations and the diagnostic SQL. No migration is added.
+Fresh market and UTC loss evidence, PREPARED persistence and independent CI
+remain open. PHASE 13 remains IN_PROGRESS.
+
 ## Fresh Risk calculation for one reserved successor — 25 November 2026
 
 Work is isolated from the verified PR 80 source at
