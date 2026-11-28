@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
-import { parseDecimal } from '@ctp/exchange-core';
+import { decimalCompare, parseDecimal } from '@ctp/exchange-core';
+import type { DurableMarketSnapshot } from '@ctp/market-data';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
 import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
 import {
@@ -19,8 +20,11 @@ beforeAll(async () => {
       AND finished_at IS NOT NULL AND rolled_back_at IS NULL
   ) AS deployed,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_facts(jsonb)','EXECUTE') AS helper_access,
+    has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer)','EXECUTE') AS loss_access,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') AS rpc_access`);
-  expect(rows).toEqual([{ deployed: true, helper_access: false, rpc_access: true }]);
+  expect(rows).toEqual([
+    { deployed: true, helper_access: false, loss_access: false, rpc_access: true },
+  ]);
 });
 
 const open = (connectionString = startFixtureConnection()) =>
@@ -201,6 +205,100 @@ it('phase13 successor prerequisites rejects a durable trade gap without returnin
         reason: 'TEST_SOURCE_GAP',
       },
       startIo(),
+    );
+    await expect(writer.readPreparationPrerequisites(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+  } finally {
+    await writer.close();
+  }
+});
+
+async function publishLossMark(
+  f: Awaited<ReturnType<typeof currentOrderTargetReady>>['f'],
+  before: Pick<DurableMarketSnapshot, 'publication' | 'revision'>,
+  price: string,
+) {
+  const publication = structuredClone(before.publication);
+  publication.id = randomUUID();
+  publication.expectedRevision = before.revision;
+  publication.timestamp = Date.now();
+  for (const value of [publication.book, publication.ticker])
+    value.exchangeTime = value.receivedAt = publication.timestamp;
+  if (publication.book.sourceSequence !== null)
+    publication.book.sourceSequence = (BigInt(publication.book.sourceSequence) + 1n).toString();
+  publication.ticker.last = { state: 'AVAILABLE', value: parseDecimal(price) };
+  const outcome = await f.snapshots.publish(publication, startIo());
+  expect(outcome.status).toBe('APPLIED');
+  return { publication, revision: outcome.revision };
+}
+
+const lossRows = async (tenantId: string) =>
+  (
+    await startFixtureSql(
+      `SELECT
+    (SELECT count(*)::int FROM ctp_paper.current_loss_baseline WHERE tenant_id=$1) baselines,
+    (SELECT count(*)::int FROM ctp_paper.current_loss_checkpoint WHERE tenant_id=$1) checkpoints,
+    (SELECT count(*)::int FROM ctp_paper.current_loss_seen WHERE tenant_id=$1) seen,
+    (SELECT count(*)::int FROM ctp_paper.current_loss_native_clock WHERE tenant_id=$1) clocks,
+    ARRAY(SELECT encode(document_hash,'hex') FROM ctp_paper.current_loss_head WHERE tenant_id=$1
+      ORDER BY execution_id,day_start_ms) heads`,
+      [tenantId],
+    )
+  ).rows;
+
+it('phase13 successor prerequisites folds a high and a lower mark without writing a loss checkpoint or a second hold', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const { tenantId } = f.c.owner;
+  const input = { source: request.source, target: request.target, key: 'loss-' + randomUUID() };
+  const writer = await open();
+  try {
+    const original = await f.snapshots.read(f.f.s.key, startIo());
+    const receipt = await writer.reserve(input, startIo());
+    const before = await lossRows(tenantId);
+    const effects = await startFixtureEffects(tenantId);
+    const high = await publishLossMark(f, original, '16.05');
+    const low = await publishLossMark(f, high, '10.05');
+    const facts = await writer.readPreparationPrerequisites(input, startIo());
+    expect(facts).toMatchObject({
+      basis: { receipt },
+      market: { snapshot: { id: low.publication.id } },
+      loss: { complete: true },
+    });
+    expect(facts!.loss.coveredThrough).toBe(facts!.capturedAt);
+    expect(decimalCompare(facts!.loss.adjustedPeakEquity, facts!.loss.adjustedCurrentEquity)).toBe(
+      1,
+    );
+    expect(decimalCompare(facts!.loss.dailyNetRealizedPnl, parseDecimal('0'))).toBe(-1);
+    expect(await lossRows(tenantId)).toEqual(before);
+    expect(await startFixtureEffects(tenantId)).toEqual(effects);
+  } finally {
+    await writer.close();
+  }
+});
+
+it('phase13 successor prerequisites rejects an unconsumed loss gap even after the current book is restored', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const input = { source: request.source, target: request.target, key: 'loss-gap-' + randomUUID() };
+  const writer = await open();
+  try {
+    const original = await f.snapshots.read(f.f.s.key, startIo());
+    await writer.reserve(input, startIo());
+    const gap = await f.snapshots.publish(
+      {
+        kind: 'GAP',
+        id: randomUUID(),
+        key: f.f.s.key,
+        expectedRevision: original.revision,
+        timestamp: Date.now(),
+        reason: 'TEST_LOSS_GAP',
+      },
+      startIo(),
+    );
+    await publishLossMark(
+      f,
+      { publication: original.publication, revision: gap.revision },
+      '12.05',
     );
     await expect(writer.readPreparationPrerequisites(input, startIo())).rejects.toThrow(
       'PAPER_ADMISSION_EVIDENCE',

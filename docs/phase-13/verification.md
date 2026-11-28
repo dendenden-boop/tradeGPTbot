@@ -1,5 +1,37 @@
 # PHASE 13 verification
 
+## UTC loss for successor preparation — 28 November 2026
+
+The RED unit test reproduced rejection of a prerequisites packet carrying UTC
+loss evidence. The port now binds the original checkpoint, current market
+hashes and Portfolio book, recomputes the projection and reprices the executed
+quantity. The tests reject forged equity and a batch of 129 valid-shaped
+points. The diagnostic SQL folds at most 128 unconsumed journal events without
+advancing the loss head.
+
+Seven scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`, all 73
+migrations and owner-installed diagnostic SQL. The new scenarios checked the
+USDT equity peak after a price decline, retained realized fees and rejection
+of an unconsumed gap after the book recovered. The stored loss head hashes,
+checkpoint and journal counts, and financial effects stayed equal. Empty reset
+passed. The verified log and reports were saved before removing the successful
+scratch cluster.
+
+The first native attempt exposed an ambiguous `price` name in the SQL path for
+new marks. A later attempt and a separate fresh-deploy run also recorded
+`PAPER_RUNTIME_CORRUPT` in the existing scenario setup. The cause of that setup
+failure was unconfirmed. A fresh run with clock logging passed all seven cases
+under the same guards and deadlines. The RED reports and stopped clusters were
+retained.
+
+Windows regression passed all 6,777 unit tests across 508 files and all 41 HTTP
+tests. Changed-file formatting, documentation checks, full lint, root type
+checking and the Paper Engine build passed.
+
+The preflight remains diagnostic. Composing the full preparation Risk input,
+recording PREPARED and passing independent CI remain open. PHASE 13 stays
+IN_PROGRESS.
+
 ## Market capture for successor preparation — 27 November 2026
 
 The RED unit result reproduced rejection of a preparation packet with current

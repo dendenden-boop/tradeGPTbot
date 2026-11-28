@@ -227,11 +227,18 @@ A later equivalent ticker observation leaves the selected book and trade clocks
 intact. The result expires at the earliest historical, reservation, rule,
 runtime or market deadline. A lost COMMIT returns uncertainty.
 
-The complete current source still needs UTC loss evidence under the same
-transaction locks before it can call the calculator. The loss capture must
-reconcile the executed balances and external flows through the current UTC
-baseline. The successor hold leaves the book's economic balances intact.
-PREPARED persistence and financial dispatch remain disabled for this path.
+The same transaction checks the current UTC loss head against the complete
+checkpoint linked to the reservation certificate. It revalidates the original
+funding flows and realized fees and folds up to 128 unconsumed snapshot events
+in memory. A gap, conflicting native mark, changed economic history, excess
+batch or day mismatch fails closed. The TypeScript port independently checks
+the projection and reprices the executed quantity. The successor hold leaves
+the book's economic balances intact. The result expires with its sources or
+at the UTC boundary and leaves the stored loss head and its cursor intact.
+
+The current facts still need to feed the complete preparation Risk calculation
+before a later transaction can record PREPARED. Financial dispatch remains
+disabled for this path.
 
 ## Acceptance boundary
 

@@ -5,6 +5,7 @@ import { canonical, reducePortfolio } from '@ctp/portfolio';
 import * as server from '../src/risk.js';
 import * as pure from '../src/index.js';
 import { currentOrderRiskFixture } from './current-order-risk-fixtures.js';
+import { projectPaperCurrentLoss } from '../src/current-loss-domain.js';
 import { decodePaperCurrentRiskContents } from '../src/postgres-current-risk.js';
 import { createPostgresPaperPostexecutionReservation } from '../src/postgres-postexecution-reservation.js';
 import {
@@ -307,6 +308,9 @@ it('reads current preparation prerequisites with the historical basis in one tra
     source: {
       policies: unknown;
       runtime: unknown;
+      loss: { text: string };
+      lossReference: { id: string; revision: string; dayStart: number; hash: string };
+      lossInput: Record<string, unknown>;
       market: {
         snapshot: { text: string; hash: string };
         trade: { text: string; hash: string };
@@ -317,17 +321,78 @@ it('reads current preparation prerequisites with the historical basis in one tra
   const snapshot = JSON.parse(original.source.market.snapshot.text) as {
     id: string;
     expectedRevision: string;
-    ticker: { exchangeTime: number };
+    timestamp: number;
+    ticker: { exchangeTime: number; receivedAt: number };
+    book: { exchangeTime: number | null; receivedAt: number };
     record: { rules: Record<string, unknown> };
   };
   const trade = JSON.parse(original.source.market.trade.text) as {
     id: string;
     expectedRevision: string;
+    timestamp: number;
+    trade: { exchangeTime: number; receivedAt: number };
   };
   const { market } = original.source;
   const port = await createPostgresPaperPostexecutionReservation(options);
   try {
     const capturedAt = proof.event.timestamp;
+    const previous = JSON.parse(original.source.loss.text) as {
+      actualEquity: string;
+      hash: string;
+      baseline: { at: number };
+    };
+    const lossPacket = (
+      snapshotHash: string,
+      tradeHash: string,
+      tradeTime = trade.trade.exchangeTime,
+    ) => {
+      const sourceAt = Math.min(
+        snapshot.timestamp,
+        snapshot.ticker.exchangeTime,
+        snapshot.ticker.receivedAt,
+        snapshot.book.exchangeTime ?? capturedAt,
+        snapshot.book.receivedAt,
+        trade.timestamp,
+        tradeTime,
+        trade.trade.receivedAt,
+      );
+      const input = {
+        ...original.source.lossInput,
+        previous,
+        capturedAt,
+        points: [],
+        validUntil: Math.min(original.expiresAt, sourceAt + 5_001),
+        current: {
+          id: snapshot.id,
+          sourceHash: proof.book.stateHash,
+          at: capturedAt,
+          sourceAt,
+          equity: previous.actualEquity,
+        },
+        coverage: {
+          id: snapshot.id,
+          sourceHash: createHash('sha256')
+            .update(
+              canonical({
+                bookHash: proof.book.stateHash,
+                snapshotHash,
+                tradeHash,
+                checkpointHash: original.source.lossReference.hash,
+              }),
+            )
+            .digest('hex'),
+          from: previous.baseline.at,
+          through: capturedAt,
+          complete: true,
+          previousHash: previous.hash,
+        },
+      };
+      return {
+        predecessor: original.source.lossReference,
+        input,
+        projection: projectPaperCurrentLoss(input, capturedAt),
+      };
+    };
     fake.queries = [];
     fake.requests = [];
     const fresh = {
@@ -350,6 +415,7 @@ it('reads current preparation prerequisites with the historical basis in one tra
       },
       policies: original.source.policies,
       runtime: original.source.runtime,
+      loss: lossPacket(market.snapshot.hash, market.trade.hash),
       market: {
         snapshot: {
           ...market.snapshot,
@@ -370,6 +436,7 @@ it('reads current preparation prerequisites with the historical basis in one tra
       kind: 'PAPER_POSTEXECUTION_PREPARATION_PREREQUISITES',
       capturedAt,
       basis: { receipt: proof.receipt },
+      loss: { complete: true, actualEquity: previous.actualEquity, asOf: capturedAt },
       market: {
         snapshot: { id: snapshot.id },
         trade: { id: trade.id },
@@ -390,6 +457,35 @@ it('reads current preparation prerequisites with the historical basis in one tra
       'PAPER_ADMISSION_EVIDENCE',
     );
     expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = {
+      ...fresh,
+      loss: { ...fresh.loss, projection: { ...fresh.loss.projection, actualEquity: '1' } },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    const oversizedLoss = {
+      ...fresh.loss.input,
+      points: Array.from({ length: 129 }, (_, index) => ({
+        id: randomUUID(),
+        sourceHash: '1'.repeat(64),
+        at: capturedAt,
+        equity: previous.actualEquity,
+        revision: String(index + 1),
+        status: 'APPLIED',
+      })),
+    };
+    fake.payload = {
+      ...fresh,
+      loss: {
+        ...fresh.loss,
+        input: oversizedLoss,
+        projection: projectPaperCurrentLoss(oversizedLoss, capturedAt),
+      },
+    };
+    await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
     fake.payload = {
       ...fresh,
       market: { ...fresh.market, snapshot: { ...fresh.market.snapshot, hash: '0'.repeat(64) } },
@@ -451,6 +547,7 @@ it('reads current preparation prerequisites with the historical basis in one tra
       ...fresh,
       rule: expiringRules,
       market: { ...fresh.market, ...expiringMarket },
+      loss: lossPacket(expiringMarket['snapshot']!.hash, expiringMarket['trade']!.hash),
     };
     await expect(port.readPreparationPrerequisites(request, io())).rejects.toThrow(
       'PAPER_ADMISSION_EXPIRED',
@@ -462,14 +559,16 @@ it('reads current preparation prerequisites with the historical basis in one tra
       ...oldTrade,
       trade: { ...oldTrade.trade, exchangeTime: capturedAt + 20 - 5_001 },
     });
+    const finiteHash = createHash('sha256').update(finiteTrade).digest('hex');
     fake.payload = {
       ...fresh,
+      loss: lossPacket(market.snapshot.hash, finiteHash, capturedAt + 20 - 5_001),
       market: {
         ...fresh.market,
         trade: {
           ...fresh.market.trade,
           text: finiteTrade,
-          hash: createHash('sha256').update(finiteTrade).digest('hex'),
+          hash: finiteHash,
         },
       },
     };

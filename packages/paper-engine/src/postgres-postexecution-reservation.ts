@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
+  decimalAdd,
+  decimalMultiply,
+  decimalSubtract,
   immutable,
+  parseDecimal,
   positiveAmountSchema,
   sameMarketScope,
   timestampSchema,
@@ -15,6 +19,7 @@ import { canonical, holdSchema, reducePortfolio } from '@ctp/portfolio';
 import { intersectRiskLimits, policyHeadSchema } from '@ctp/risk-engine';
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
+import { projectPaperCurrentLoss } from './current-loss-domain.js';
 import type { PaperFundingIo } from './funding-domain.js';
 import { preparePaperFrame, type PaperModel } from './model.js';
 import {
@@ -98,6 +103,11 @@ const preparationMarket = z.strictObject({
   trade: publication,
   latestTickerAt: timestampSchema,
 });
+const preparationLoss = z.strictObject({
+  predecessor: z.unknown(),
+  input: z.unknown(),
+  projection: z.unknown(),
+});
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -123,6 +133,7 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
     rule: tradingRulesSchema,
     runtime: z.unknown(),
     market: preparationMarket,
+    loss: preparationLoss,
   }),
 ]);
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
@@ -174,6 +185,7 @@ function verifyCommitment(packet: Proof, request: PaperCurrentOrderRiskRequest, 
     previousRevision: basis.book.revision,
     originalValidUntil: basis.certificate.validUntil,
     reservationExpiresAt: certificate.expiresAt,
+    certificate,
     state: reduction.state,
   };
 }
@@ -213,7 +225,7 @@ function decodeBasis(
   const appliedAt = packet.event.timestamp;
   if (appliedAt > now) fail();
   const verified = verifyCommitment(packet, request, appliedAt);
-  return immutable({
+  const basis = immutable({
     kind: 'PAPER_POSTEXECUTION_PREPARATION_BASIS' as const,
     receipt: packet.receipt,
     target: verified.target,
@@ -231,6 +243,7 @@ function decodeBasis(
       state: verified.state,
     },
   });
+  return { basis, certificate: verified.certificate };
 }
 
 function decodePreparationMarket(
@@ -283,7 +296,8 @@ function decodePreparationMarket(
     trade.trade.receivedAt > trade.timestamp
   )
     fail();
-  const validUntil = Math.min(...clocks.map((at) => at + age + 1));
+  const sourceAt = Math.min(...clocks);
+  const validUntil = sourceAt + age + 1;
   if (capturedAt >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
   preparePaperFrame({
     now: capturedAt,
@@ -306,8 +320,76 @@ function decodePreparationMarket(
       publication: trade,
     },
     latestTickerAt,
+    sourceAt,
+    referencePrice: snapshot.ticker.last.value,
     validUntil,
   };
+}
+
+function decodePreparationLoss(
+  wire: z.infer<typeof preparationLoss>,
+  captured: ReturnType<typeof decodeBasis>,
+  market: ReturnType<typeof decodePreparationMarket>,
+  capturedAt: number,
+  age: number,
+) {
+  const { basis, certificate } = captured;
+  const { reference, ...previous } = certificate.loss;
+  const input = z
+    .object({
+      capturedAt: timestampSchema,
+      maxEvidenceAgeMs: z.literal(age),
+      previous: z.unknown(),
+      points: z.array(z.unknown()).max(128),
+      current: z.object({ id: uuid, sourceHash: digest, sourceAt: timestampSchema }),
+      coverage: z.object({ id: uuid, sourceHash: digest }),
+    })
+    .parse(wire.input);
+  const bookHash = basis.book.stateHash;
+  const sourceHash = hash(
+    canonical({
+      bookHash,
+      snapshotHash: market.snapshot.hash,
+      tradeHash: market.trade.hash,
+      checkpointHash: reference.hash,
+    }),
+  );
+  if (
+    canonical(reference) !== canonical(wire.predecessor) ||
+    canonical(previous) !== canonical(input.previous) ||
+    !previous.complete ||
+    input.capturedAt !== capturedAt ||
+    input.current.id !== market.snapshot.id ||
+    input.current.sourceHash !== bookHash ||
+    input.current.sourceAt !== market.sourceAt ||
+    input.coverage.id !== market.snapshot.id ||
+    input.coverage.sourceHash !== sourceHash
+  )
+    fail();
+
+  const loss = projectPaperCurrentLoss(wire.input, capturedAt);
+  const { positionQuantity, market: originalMarket } = certificate.snapshot;
+  const change = decimalSubtract(
+    parseDecimal(market.referencePrice),
+    parseDecimal(originalMarket.referencePrice),
+  );
+  const equity = decimalAdd(
+    parseDecimal(previous.actualEquity),
+    decimalMultiply(parseDecimal(positionQuantity), parseDecimal(change)),
+  );
+  if (
+    canonical(loss) !== canonical(wire.projection) ||
+    !loss.complete ||
+    loss.asOf !== capturedAt ||
+    loss.coveredThrough !== capturedAt ||
+    loss.actualEquity !== equity ||
+    loss.flowHistoryHash !== previous.flowHistoryHash ||
+    loss.realizedHistoryHash !== previous.realizedHistoryHash ||
+    loss.validUntil > market.validUntil ||
+    loss.validUntil > basis.reservationExpiresAt
+  )
+    fail();
+  return loss;
 }
 
 function decodePrerequisites(
@@ -323,7 +405,8 @@ function decodePrerequisites(
     return null;
   }
   const { order, book, reservation, rule, capturedAt } = packet;
-  const basis = decodeBasis(packet.basis, key, request, now);
+  const captured = decodeBasis(packet.basis, key, request, now);
+  const { basis } = captured;
   const { receipt, target } = basis;
   const { profile, externalAccountId } = request.source.admission.binding;
   if (
@@ -378,12 +461,14 @@ function decodePrerequisites(
     capturedAt,
     age,
   );
+  const loss = decodePreparationLoss(packet.loss, captured, market, capturedAt, age);
   const validUntil = Math.min(
     basis.originalValidUntil,
     reservation.expiresAt,
     rule.expiresAt,
     runtime.validUntil,
     market.validUntil,
+    loss.validUntil,
     ...paperRuntimeDependencies.map((name) => runtime.health[name].asOf + age + 1),
   );
   if (Date.now() >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
@@ -399,6 +484,7 @@ function decodePrerequisites(
     policies: { platform, user, effective },
     runtime,
     market,
+    loss,
   });
 }
 
@@ -471,13 +557,13 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
             if (packet.key !== key) fail();
             return null;
           }
-          return decodeBasis(packet, key, request, Date.now());
+          return decodeBasis(packet, key, request, Date.now()).basis;
         } catch {
           fail();
         }
       });
     },
-    /** Private preflight for fresh Risk. UTC loss and PREPARED are separate. */
+    /** Private preflight for fresh Risk. PREPARED persistence is separate. */
     async readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
       const { request, key } = lookup(raw);
       const result = await database.transaction(
@@ -504,7 +590,10 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
               ['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)
             )
               throw error;
-            if (error instanceof Error && error.message === 'PAPER_RUNTIME_STALE')
+            if (
+              error instanceof Error &&
+              ['PAPER_RUNTIME_STALE', 'PAPER_CURRENT_LOSS_EXPIRED'].includes(error.message)
+            )
               throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
             fail();
           }

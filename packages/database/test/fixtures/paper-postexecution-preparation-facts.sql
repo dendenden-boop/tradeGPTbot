@@ -1,5 +1,91 @@
 BEGIN;
 
+-- Extend only the sealed checkpoint for this reservation. New marks are folded
+-- in memory under the caller's existing tenant and market locks.
+CREATE FUNCTION ctp_paper.postexecution_preparation_loss(p jsonb,basis jsonb,k jsonb,m jsonb,ts bigint,age integer)
+ RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE t uuid:=NULLIF(current_setting('app.tenant_id',true),'')::uuid; day bigint:=ts/86400000*86400000;
+ c ctp_paper.current_risk_certificate%ROWTYPE; checkpoint ctp_paper.current_loss_checkpoint%ROWTYPE;
+ x ctp_paper.execution_commit%ROWTYPE; e ctp_market.snapshot_event%ROWTYPE;
+ previous jsonb; saved jsonb; economics jsonb; snapshot jsonb; trade jsonb; event jsonb;
+ points jsonb:='[]'; native_prices jsonb:='{}'; input jsonb; projection jsonb; committed_source jsonb;
+ at_ms bigint; source_at bigint; native_at text; mark_price numeric; processed integer:=0;
+BEGIN
+ SELECT * INTO c FROM ctp_paper.current_risk_certificate
+ WHERE tenant_id=t AND id=(basis #>> '{receipt,certificateId}')::uuid;
+ IF NOT FOUND OR c.loss_day_start_ms<>day OR ts>=c.expires_ms THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ SELECT cp.* INTO checkpoint FROM ctp_paper.current_loss_head h JOIN ctp_paper.current_loss_checkpoint cp
+ USING(tenant_id,execution_id,day_start_ms,revision,id,document_hash)
+ WHERE h.tenant_id=t AND h.execution_id=c.execution_id AND h.day_start_ms=day;
+ IF NOT FOUND OR ROW(checkpoint.id,checkpoint.revision,checkpoint.document_hash) IS DISTINCT FROM ROW(c.loss_id,c.loss_revision,c.loss_hash)
+  OR checkpoint.document_hash<>sha256(convert_to(checkpoint.document_text,'UTF8'))
+  OR checkpoint.input_hash<>sha256(convert_to(checkpoint.input_text,'UTF8'))
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ previous:=checkpoint.document_text::jsonb;saved:=checkpoint.input_text::jsonb;
+ committed_source:=c.document_text::jsonb->'source';
+ IF previous->'complete' IS DISTINCT FROM 'true'::jsonb
+  OR previous->'coveredThrough' IS DISTINCT FROM previous->'asOf'
+  OR (previous->>'asOf')::bigint>ts
+  OR checkpoint.document_text IS DISTINCT FROM committed_source #>> '{loss,text}'
+  OR checkpoint.native_closed_revision NOT BETWEEN 1 AND (m #>> '{snapshot,revision}')::bigint
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ SELECT * INTO x FROM ctp_paper.execution_commit WHERE tenant_id=t AND execution_id=c.execution_id;
+ IF NOT FOUND OR EXISTS(SELECT 1 FROM public.ledger_transaction l WHERE l."tenantId"=t AND l.mode='PAPER'
+  AND NOT(l.id=ANY(x.ledger_ids)) AND NOT EXISTS(SELECT 1 FROM ctp_paper.initial_funding f
+    WHERE f.tenant_id=t AND f.account_id=l."accountId" AND f.ledger_id=l.id))
+  OR EXISTS(SELECT 1 FROM public.fill f WHERE f."tenantId"=t AND f.mode='PAPER' AND NOT(f.id=ANY(x.fill_ids)))
+  OR EXISTS(SELECT 1 FROM public.fee f WHERE f."tenantId"=t AND f.mode='PAPER' AND NOT(f."fillId"=ANY(x.fill_ids)))
+  OR EXISTS(SELECT 1 FROM public.funding_payment WHERE "tenantId"=t AND mode='PAPER')
+  OR EXISTS(SELECT 1 FROM public.position WHERE "tenantId"=t AND mode='PAPER')
+  OR EXISTS(SELECT 1 FROM public.trade WHERE "tenantId"=t AND mode='PAPER')
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ economics:=ctp_paper.current_loss_economics(jsonb_build_object('kind','PAPER_CURRENT_RISK_FACTS',
+  'request',p->'source','executionId',x.execution_id,'asOf',ts,'market',m,'inventory',committed_source->'inventory'));
+ IF economics->'flows' IS DISTINCT FROM saved->'flows' OR economics->'realized' IS DISTINCT FROM saved->'realized'
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+
+ FOR e IN SELECT ev.* FROM ctp_market.snapshot_event ev WHERE ev.key=k AND ev.revision>=checkpoint.native_closed_revision
+  AND (ev.payload::jsonb->>'timestamp')::bigint>=(previous #>> '{baseline,at}')::bigint
+  AND NOT EXISTS(SELECT 1 FROM ctp_paper.current_loss_seen s WHERE s.tenant_id=t AND s.execution_id=x.execution_id
+   AND s.day_start_ms=day AND s.event_id=ev.id AND s.native_revision=ev.revision AND s.source_hash=ev.hash)
+  ORDER BY ev.revision,ev.id LIMIT 129 LOOP
+  processed:=processed+1;
+  IF processed>128 THEN RAISE EXCEPTION 'PAPER_ADMISSION_LIMIT'; END IF;
+  event:=e.payload::jsonb;at_ms:=(event->>'timestamp')::bigint;
+  IF at_ms>ts OR e.revision>(m #>> '{snapshot,revision}')::bigint OR e.status NOT IN('APPLIED','DUPLICATE')
+   OR event->>'id' IS DISTINCT FROM e.id::text OR (event->'key')-'dbRuleId' IS DISTINCT FROM k
+   OR e.hash<>sha256(convert_to(e.payload,'UTF8'))
+   OR EXISTS(SELECT 1 FROM ctp_paper.current_loss_seen s WHERE s.tenant_id=t AND s.execution_id=x.execution_id
+    AND s.day_start_ms=day AND s.event_id=e.id)
+  THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+  mark_price:=ctp_paper.current_loss_mark(event,at_ms,age);
+  native_at:=event #>> '{ticker,exchangeTime}';
+  IF (native_prices ? native_at AND (native_prices->>native_at)::numeric<>mark_price)
+   OR EXISTS(SELECT 1 FROM ctp_paper.current_loss_native_clock w WHERE w.tenant_id=t AND w.execution_id=x.execution_id
+    AND w.native_ms=native_at::bigint AND w.price<>mark_price)
+  THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+  native_prices:=native_prices||jsonb_build_object(native_at,mark_price);
+  points:=points||jsonb_build_array(jsonb_build_object('id',e.id,'sourceHash',encode(e.hash,'hex'),'at',at_ms,
+   'equity',trim_scale(ctp_paper.current_mark_equity(economics,at_ms,mark_price,false))::text,'revision',e.revision::text,'status',e.status));
+ END LOOP;
+ snapshot:=(m #>> '{snapshot,text}')::jsonb;trade:=(m #>> '{trade,text}')::jsonb;
+ source_at:=least((snapshot->>'timestamp')::bigint,(snapshot #>> '{ticker,exchangeTime}')::bigint,
+  (snapshot #>> '{ticker,receivedAt}')::bigint,(snapshot #>> '{book,exchangeTime}')::bigint,(snapshot #>> '{book,receivedAt}')::bigint,
+  (trade->>'timestamp')::bigint,(trade #>> '{trade,exchangeTime}')::bigint,(trade #>> '{trade,receivedAt}')::bigint);
+ IF source_at+age+1<=ts THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ input:=jsonb_build_object('scope',economics->'scope','executionId',x.execution_id,'capturedAt',ts,
+  'validUntil',least(c.expires_ms,day+86400000,source_at+age+1),'maxEvidenceAgeMs',age,
+  'baseline',previous->'baseline','flows',economics->'flows','realized',economics->'realized','points',points,'previous',previous,
+  'current',jsonb_build_object('id',snapshot->'id','sourceHash',basis #> '{book,stateHash}','at',ts,'sourceAt',source_at,
+   'equity',trim_scale(ctp_paper.current_mark_equity(economics,ts,(snapshot #>> '{ticker,last,value}')::numeric,false))::text),
+  'coverage',jsonb_build_object('id',snapshot->'id','sourceHash',encode(sha256(convert_to(ctp_admission.canonical(jsonb_build_object(
+   'bookHash',basis #> '{book,stateHash}','snapshotHash',m #> '{snapshot,hash}','tradeHash',m #> '{trade,hash}',
+   'checkpointHash',encode(checkpoint.document_hash,'hex'))),'UTF8')),'hex'),
+   'from',previous #> '{baseline,at}','through',ts,'complete',true,'previousHash',previous->'hash'));
+ projection:=ctp_paper.current_loss_project(input);
+ RETURN jsonb_build_object('predecessor',committed_source->'lossReference','input',input,'projection',projection);
+END $$;
+
 -- Diagnostic only over deployed migration 73. This read gathers the durable
 -- prerequisites without extending the historical deadline or recording PREPARED.
 CREATE FUNCTION ctp_paper.postexecution_preparation_facts(p jsonb) RETURNS jsonb
@@ -8,7 +94,7 @@ DECLARE origin jsonb:=p->'source'; binding jsonb:=origin #> '{admission,binding}
  t uuid; a uuid; basis jsonb; target jsonb; receipt jsonb; owner jsonb; runtime jsonb;
  b ctp_portfolio.book%ROWTYPE; r public.risk_reservation%ROWTYPE;
  rules jsonb; platform jsonb; usr jsonb; ts bigint; expiry bigint; age integer;
- market_key jsonb; snapshot jsonb; trade jsonb; latest_ticker bigint;
+ market_key jsonb; snapshot jsonb; trade jsonb; latest_ticker bigint; market jsonb; loss jsonb;
  sh ctp_market.snapshot_head%ROWTYPE; se ctp_market.snapshot_event%ROWTYPE;
  th ctp_market.trade_head%ROWTYPE; te ctp_market.trade_event%ROWTYPE;
 BEGIN
@@ -123,14 +209,16 @@ BEGIN
  IF latest_ticker>ts THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
  expiry:=floor(extract(epoch FROM r."expiresAt")*1000)::bigint;
  IF expiry<=ts OR coalesce((rules->>'expiresAt')::bigint,0)<=ts THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ market:=jsonb_build_object('latestTickerAt',latest_ticker,
+   'snapshot',jsonb_build_object('id',se.id,'revision',se.revision::text,'text',se.payload,'hash',encode(se.hash,'hex')),
+   'trade',jsonb_build_object('id',te.id,'revision',te.revision::text,'text',te.payload,'hash',encode(te.hash,'hex')));
+ loss:=ctp_paper.postexecution_preparation_loss(p,basis,market_key,market,ts,age);
  RETURN jsonb_build_object('kind','PAPER_POSTEXECUTION_PREPARATION_FACTS','basis',basis,'capturedAt',ts,
   'order',(target-'owner'-'dbInstrumentId'-'dbRuleId'-'command'-'createdAt'),
   'rule',rules,'book',jsonb_build_object('id',b.id,'revision',b.revision::text,'stateHash',encode(b.state_hash,'hex')),
   'reservation',jsonb_build_object('id',r.id,'decisionId',r."decisionId",'status',r.status,'revision','1','expiresAt',expiry),
   'policies',jsonb_build_array(platform,usr),'runtime',runtime,
-  'market',jsonb_build_object('latestTickerAt',latest_ticker,
-   'snapshot',jsonb_build_object('id',se.id,'revision',se.revision::text,'text',se.payload,'hash',encode(se.hash,'hex')),
-   'trade',jsonb_build_object('id',te.id,'revision',te.revision::text,'text',te.payload,'hash',encode(te.hash,'hex'))));
+  'market',market,'loss',loss);
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
 END $$;
 
@@ -142,5 +230,6 @@ CREATE OR REPLACE FUNCTION ctp_paper.reconcile_admission(p jsonb) RETURNS jsonb
  RETURN ctp_paper.reconcile_admission_before_postexecution(p);
 END $$;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_facts(jsonb) FROM PUBLIC,ctp_paper_risk_admission;
+REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer) FROM PUBLIC,ctp_paper_risk_admission;
 
 COMMIT;
