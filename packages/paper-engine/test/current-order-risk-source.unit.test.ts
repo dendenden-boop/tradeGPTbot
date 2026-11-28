@@ -308,6 +308,7 @@ it('reads current preparation prerequisites with the historical basis in one tra
     source: {
       policies: unknown;
       runtime: unknown;
+      capability: { adapterVersion: string };
       loss: { text: string };
       lossReference: { id: string; revision: string; dayStart: number; hash: string };
       lossInput: Record<string, unknown>;
@@ -333,6 +334,11 @@ it('reads current preparation prerequisites with the historical basis in one tra
     trade: { exchangeTime: number; receivedAt: number };
   };
   const { market } = original.source;
+  const certificate = decodePaperCurrentRiskContents(
+    proof.evidence.result.certificate,
+    request.source,
+    Date.now(),
+  );
   const port = await createPostgresPaperPostexecutionReservation(options);
   try {
     const capturedAt = proof.event.timestamp;
@@ -415,6 +421,18 @@ it('reads current preparation prerequisites with the historical basis in one tra
       },
       policies: original.source.policies,
       runtime: original.source.runtime,
+      inventory: {
+        accounts: certificate.inventory.valuation.accounts.map((account) => {
+          const balance = account.balances.find((entry) => entry.asset === 'USDT');
+          return { accountId: account.accountId, available: balance!.available };
+        }),
+        notional: evaluatedBudget.notional,
+        ordersInLastMinute: certificate.snapshot.ordersInLastMinute,
+      },
+      capability: {
+        adapterVersion: original.source.capability.adapterVersion,
+        features: certificate.capabilities.features,
+      },
       loss: lossPacket(market.snapshot.hash, market.trade.hash),
       market: {
         snapshot: {
@@ -449,6 +467,35 @@ it('reads current preparation prerequisites with the historical basis in one tra
       { ...request, kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' },
     ]);
     expect(fake.queries.at(-1)).toBe('COMMIT');
+    fake.requests = [];
+    await expect(port.checkPreparationRisk(request, io())).resolves.toMatchObject({
+      kind: 'PAPER_POSTEXECUTION_PREPARATION_RISK',
+      reservationId: proof.receipt.reservationId,
+      orderId: proof.receipt.orderId,
+    });
+    expect(fake.requests).toEqual([
+      { ...request, kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' },
+    ]);
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    fake.payload = {
+      ...fresh,
+      inventory: { ...fresh.inventory, accounts: [] },
+    };
+    await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = {
+      ...fresh,
+      inventory: { ...fresh.inventory, notional: '1' },
+    };
+    await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = { ...fresh, capability: { ...fresh.capability, features: [] } };
+    await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
     fake.payload = {
       ...fresh,
       book: { id: proof.receipt.bookId, revision: '99', stateHash: proof.book.stateHash },

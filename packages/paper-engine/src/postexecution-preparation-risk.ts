@@ -17,11 +17,8 @@ import {
   calculatePaperCurrentLiquidity,
   validatePaperCurrentRiskJson,
 } from './postgres-current-risk.js';
-import type { createPostgresPaperPostexecutionReservation } from './postgres-postexecution-reservation.js';
+import type { PaperPostexecutionPreparationBasis } from './postgres-postexecution-reservation.js';
 import { calculatePaperRiskBudget, paperRiskBudgetInputSchema } from './risk-budget.js';
-
-type ReservationPort = Awaited<ReturnType<typeof createPostgresPaperPostexecutionReservation>>;
-type HistoricalBasis = NonNullable<Awaited<ReturnType<ReservationPort['readPreparationBasis']>>>;
 
 const currentSchema = z.strictObject({
   capturedAt: timestampSchema,
@@ -61,7 +58,7 @@ function fail(code = 'EVIDENCE'): never {
  * source must read and authenticate both inputs under the admission locks.
  * This function creates no attempt, grant, reservation, permit or write. */
 export function calculatePaperPostexecutionPreparationRisk(
-  basis: HistoricalBasis,
+  basis: PaperPostexecutionPreparationBasis,
   raw: unknown,
   clock: number,
 ) {
@@ -330,6 +327,8 @@ export function calculatePaperPostexecutionPreparationRisk(
       hold: { ...hold },
     });
   } catch (error) {
+    if (error instanceof Error && /^PAPER_BUDGET_MAX_[A-Z_]+$/u.test(error.message)) fail('LIMIT');
+    if (error instanceof Error && error.message === 'PAPER_BUDGET_STALE') fail('EXPIRED');
     // eslint-disable-next-line preserve-caught-error -- Never expose caller or stored financial evidence.
     throw Error(
       error instanceof Error && /^PAPER_POSTEXECUTION_PREPARATION_[A-Z_]+$/u.test(error.message)

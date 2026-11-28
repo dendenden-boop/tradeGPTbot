@@ -1,5 +1,38 @@
 # PHASE 13 verification
 
+## Current Risk for the reserved PAPER successor — 28 November 2026
+
+The RED unit test reproduced rejection of a preparation packet that carries
+the current tenant cash, intent frequency and issued capability. The port now
+authenticates that inventory inside the same bounded reconciliation transaction
+and invokes common Risk on the retained order and debit. Focused tests reject
+missing accounts, a changed notional and missing capability features. The
+existing loss, market, ownership and post-COMMIT expiry checks still apply.
+
+The first native attempt passed six cases and rejected two at the existing
+market freshness bound. The Risk result had already succeeded before one of
+those subsequent reads expired. The positive and tightened-policy evaluations
+were moved to independent fixtures so they do not share an aging lease. The
+first attempt's evidence was retained.
+
+The isolated repeat passed all ten selected PostgreSQL 17.11 cases with
+`fsync=on`. It covered matching the original debit, rejection after a tighter
+policy, the extra-draft boundary and lost COMMIT followed by an explicit read.
+All 73 migrations deployed and empty reset passed. The restricted runtime could
+call the reconciliation RPC while the new inventory helper stayed private.
+The PASS scratch cluster was removed after stopping it and saving the reports
+and server log. Server log SHA-256
+`19e5fd6842fb61599cca7a8650b833c5ce5781463e4d51879f3e4ec4a4d1fb97`.
+
+On Windows, all 6,777 unit tests across 508 files and all 41 HTTP tests passed.
+Repository formatting and lint, documentation checks, root type checking and
+the Paper Engine build passed.
+
+This remains an opt-in diagnostic over migration 73. The successful Risk check
+does not write PREPARED, reserve a second debit or return a grant or permit.
+Atomic PREPARED persistence and independent CI remain open. PHASE 13 stays
+IN_PROGRESS.
+
 ## UTC loss for successor preparation — 28 November 2026
 
 The RED unit test reproduced rejection of a prerequisites packet carrying UTC

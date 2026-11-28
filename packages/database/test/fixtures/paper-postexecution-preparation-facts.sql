@@ -86,6 +86,83 @@ BEGIN
  RETURN jsonb_build_object('predecessor',committed_source->'lossReference','input',input,'projection',projection);
 END $$;
 
+-- Authenticate the closed tenant inventory against the accepted execution and
+-- saved successor before reusing the historical position and reservation IDs.
+CREATE FUNCTION ctp_paper.postexecution_preparation_inventory(basis jsonb,runtime jsonb,ts bigint) RETURNS jsonb
+ LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE t uuid:=NULLIF(current_setting('app.tenant_id',true),'')::uuid;
+ c jsonb:=(basis #>> '{evidence,result,certificate,text}')::jsonb;
+ saved jsonb:=(c #>> '{source,inventory,text}')::jsonb; receipt jsonb:=basis->'receipt';
+ target jsonb:=basis #> '{evidence,result,target}'; owner jsonb:=target->'owner';
+ a uuid:=(owner->>'accountId')::uuid; ids jsonb; catalog jsonb; account_id uuid; account_book jsonb;
+ current_book jsonb; balance jsonb; cash jsonb:='[]'; quote text; prior ctp_paper.execution_commit%ROWTYPE;
+ issued ctp_paper.admission_issuance%ROWTYPE; cap public.capability_snapshot%ROWTYPE;
+ old_cap jsonb:=c #> '{source,capability}'; features jsonb; frequency integer;
+BEGIN
+ SELECT * INTO prior FROM ctp_paper.execution_commit WHERE tenant_id=t
+  AND execution_key=c #>> '{source,request,executionKey}';
+ IF NOT FOUND OR prior.account_id<>a THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ SELECT * INTO issued FROM ctp_paper.admission_issuance WHERE tenant_id=t
+  AND reservation_id=(receipt->>'reservationId')::uuid;
+ IF NOT FOUND OR issued.intent_id<>(target->>'intentId')::uuid OR issued.account_id<>a
+  OR issued.notional<=0 THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+
+ SELECT jsonb_agg(id ORDER BY id),jsonb_agg(jsonb_build_object('accountId',id,
+   'permissionEpoch',"permissionEpoch"::text,'reconciliationEpoch',"reconciliationEpoch"::text,
+   'clientIdHighWatermark',"clientIdHighWatermark"::text,'version',version) ORDER BY id)
+ INTO ids,catalog FROM public.exchange_account WHERE "tenantId"=t AND mode='PAPER' AND status='ACTIVE';
+ IF ids IS DISTINCT FROM saved->'accountIds' OR catalog IS DISTINCT FROM saved->'catalog'
+  OR EXISTS(SELECT 1 FROM public.exchange_account WHERE "tenantId"=t AND mode='PAPER' AND status<>'ACTIVE')
+  OR (SELECT count(*) FROM ctp_portfolio.book WHERE "tenantId"=t AND mode='PAPER')<>jsonb_array_length(ids)
+  OR EXISTS(SELECT 1 FROM public."order" WHERE "tenantId"=t AND "accountId"=a AND mode='PAPER'
+   AND id NOT IN(prior.order_id,issued.order_id))
+  OR EXISTS(SELECT 1 FROM public.order_intent WHERE "tenantId"=t AND "accountId"=a AND mode='PAPER'
+   AND id NOT IN(prior.intent_id,issued.intent_id))
+  OR EXISTS(SELECT 1 FROM public.risk_reservation WHERE "tenantId"=t AND mode='PAPER'
+   AND id NOT IN(prior.reservation_id,issued.reservation_id))
+  OR EXISTS(SELECT 1 FROM ctp_paper.attempt_start WHERE tenant_id=t AND attempt_id<>prior.attempt_id)
+  OR EXISTS(SELECT 1 FROM ctp_paper.attempt_preparation WHERE tenant_id=t AND attempt_id<>prior.attempt_id)
+  OR EXISTS(SELECT 1 FROM ctp_paper.execution_commit WHERE tenant_id=t AND execution_id<>prior.execution_id)
+  OR EXISTS(SELECT 1 FROM public.algo_order WHERE "tenantId"=t AND mode='PAPER')
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+
+ quote:=issued.quote;
+ FOR account_id IN SELECT value::uuid FROM jsonb_array_elements_text(ids) LOOP
+  IF account_id=a THEN
+   current_book:=(basis #>> '{book,state}')::jsonb;
+  ELSE
+   SELECT value->'book' INTO STRICT account_book FROM jsonb_array_elements(saved->'books')
+    WHERE value->>'accountId'=account_id::text;
+   current_book:=ctp_paper.risk_portfolio_book(owner||jsonb_build_object('accountId',account_id),ts);
+   IF current_book-'asOf' IS DISTINCT FROM account_book-'asOf' THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+   current_book:=((current_book #>> '{origin,receiptText}')::jsonb->>'stateText')::jsonb;
+  END IF;
+  SELECT value INTO STRICT balance FROM jsonb_array_elements(current_book->'balances') WHERE value->>'asset'=quote;
+  IF ctp_admission.money(balance->'available') IS NOT TRUE THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+  cash:=cash||jsonb_build_array(jsonb_build_object('accountId',account_id,'available',balance->'available'));
+ END LOOP;
+ SELECT count(*) INTO frequency FROM public.order_intent WHERE "tenantId"=t AND mode='PAPER'
+  AND "createdAt">=to_timestamp((ts-60000)::double precision/1000);
+
+ SELECT * INTO cap FROM public.capability_snapshot WHERE id=issued.capability_id FOR SHARE;
+ features:=cap.capabilities->'features';
+ IF NOT FOUND OR cap.mode<>'PAPER' OR cap."accountMode"<>'SIMULATED' OR cap.market<>'SPOT'
+  OR cap.exchange::text IS DISTINCT FROM issued.request #>> '{binding,profile,exchange}'
+  OR cap.region IS DISTINCT FROM issued.request #>> '{binding,profile,region}'
+  OR cap."profileVersion" IS DISTINCT FROM issued.request #>> '{binding,profile,profileVersion}'
+  OR cap.capabilities->'adapterVersion' IS DISTINCT FROM old_cap->'adapterVersion'
+  OR old_cap->>'modelHash' IS DISTINCT FROM encode(sha256(convert_to(ctp_admission.canonical(
+    ((runtime #>> '{configuration,receiptText}')::jsonb) #> '{configuration,model}'),'UTF8')),'hex')
+  OR cap."evidenceHash" IS DISTINCT FROM sha256(convert_to(features::text,'UTF8'))
+  OR floor(extract(epoch FROM cap."verifiedAt")*1000)::bigint IS DISTINCT FROM (old_cap->>'checkedAt')::bigint
+  OR floor(extract(epoch FROM cap."expiresAt")*1000)::bigint IS DISTINCT FROM (c->>'expiresAt')::bigint
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ RETURN jsonb_build_object('inventory',jsonb_build_object('accounts',cash,'notional',trim_scale(issued.notional)::text,
+  'ordersInLastMinute',frequency),'capability',cap.capabilities);
+EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR numeric_value_out_of_range
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
+END $$;
+
 -- Diagnostic only over deployed migration 73. This read gathers the durable
 -- prerequisites without extending the historical deadline or recording PREPARED.
 CREATE FUNCTION ctp_paper.postexecution_preparation_facts(p jsonb) RETURNS jsonb
@@ -117,10 +194,13 @@ BEGIN
  market_key:=market_key-'dbRuleId';
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ctp:market:snapshot:'||market_key::text,0));
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ctp:market:trade:'||market_key::text,0));
- PERFORM 1 FROM public.exchange_account WHERE "tenantId"=t AND id=a AND "permissionEpoch"=(origin #>> '{authorization,permissionEpoch}')::bigint
-  AND status='ACTIVE' AND mode='PAPER' FOR SHARE;
- IF NOT FOUND THEN RAISE EXCEPTION 'PAPER_ADMISSION_SCOPE'; END IF;
- PERFORM 1 FROM ctp_portfolio.book WHERE "tenantId"=t AND "accountId"=a AND mode='PAPER' ORDER BY id FOR SHARE;
+ IF (SELECT count(*) FROM (SELECT id FROM public.exchange_account WHERE "tenantId"=t AND mode='PAPER' LIMIT 101) q)>100
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_LIMIT'; END IF;
+ PERFORM 1 FROM public.exchange_account WHERE "tenantId"=t AND mode='PAPER' ORDER BY id FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM public.exchange_account WHERE "tenantId"=t AND id=a
+  AND "permissionEpoch"=(origin #>> '{authorization,permissionEpoch}')::bigint AND status='ACTIVE' AND mode='PAPER')
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_SCOPE'; END IF;
+ PERFORM 1 FROM ctp_portfolio.book WHERE "tenantId"=t AND mode='PAPER' ORDER BY "accountId",id FOR UPDATE;
 
  -- Under the same GLOBAL -> tenant -> account/book locks this also checks the
  -- complete original execution, current exact successor head and unspent hold.
@@ -218,7 +298,7 @@ BEGIN
   'rule',rules,'book',jsonb_build_object('id',b.id,'revision',b.revision::text,'stateHash',encode(b.state_hash,'hex')),
   'reservation',jsonb_build_object('id',r.id,'decisionId',r."decisionId",'status',r.status,'revision','1','expiresAt',expiry),
   'policies',jsonb_build_array(platform,usr),'runtime',runtime,
-  'market',market,'loss',loss);
+  'market',market,'loss',loss)||ctp_paper.postexecution_preparation_inventory(basis,runtime,ts);
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
 END $$;
 
@@ -231,5 +311,6 @@ CREATE OR REPLACE FUNCTION ctp_paper.reconcile_admission(p jsonb) RETURNS jsonb
 END $$;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_facts(jsonb) FROM PUBLIC,ctp_paper_risk_admission;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer) FROM PUBLIC,ctp_paper_risk_admission;
+REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_inventory(jsonb,jsonb,bigint) FROM PUBLIC,ctp_paper_risk_admission;
 
 COMMIT;

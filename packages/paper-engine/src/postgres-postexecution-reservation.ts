@@ -4,8 +4,10 @@ import {
   decimalMultiply,
   decimalSubtract,
   immutable,
+  nonNegativeAmountSchema,
   parseDecimal,
   positiveAmountSchema,
+  positiveDecimalSchema,
   sameMarketScope,
   timestampSchema,
   tradingRulesSchema,
@@ -16,12 +18,13 @@ import {
   marketTradePublicationSchema,
 } from '@ctp/market-data';
 import { canonical, holdSchema, reducePortfolio } from '@ctp/portfolio';
-import { intersectRiskLimits, policyHeadSchema } from '@ctp/risk-engine';
+import { intersectRiskLimits, policyHeadSchema, riskEvaluationInputSchema } from '@ctp/risk-engine';
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
 import { projectPaperCurrentLoss } from './current-loss-domain.js';
 import type { PaperFundingIo } from './funding-domain.js';
 import { preparePaperFrame, type PaperModel } from './model.js';
+import { evaluatePaperPreparationFacts } from './postexecution-preparation-facts.js';
 import {
   decodePaperCurrentOrderRiskEvidence,
   lookupPaperCurrentOrderRiskRequest,
@@ -108,6 +111,18 @@ const preparationLoss = z.strictObject({
   input: z.unknown(),
   projection: z.unknown(),
 });
+const preparationInventory = z.strictObject({
+  accounts: z
+    .array(z.strictObject({ accountId: uuid, available: nonNegativeAmountSchema }))
+    .min(1)
+    .max(100),
+  notional: positiveDecimalSchema,
+  ordersInLastMinute: z.number().int().nonnegative().max(1000),
+});
+const preparationCapability = z.strictObject({
+  adapterVersion: z.literal('paper-spot-l2-taker-v1'),
+  features: riskEvaluationInputSchema.shape.capabilities,
+});
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -134,6 +149,8 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
     runtime: z.unknown(),
     market: preparationMarket,
     loss: preparationLoss,
+    inventory: preparationInventory,
+    capability: preparationCapability,
   }),
 ]);
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
@@ -245,6 +262,8 @@ function decodeBasis(
   });
   return { basis, certificate: verified.certificate };
 }
+
+export type PaperPostexecutionPreparationBasis = ReturnType<typeof decodeBasis>['basis'];
 
 function decodePreparationMarket(
   wire: z.infer<typeof preparationMarket>,
@@ -406,7 +425,7 @@ function decodePrerequisites(
   }
   const { order, book, reservation, rule, capturedAt } = packet;
   const captured = decodeBasis(packet.basis, key, request, now);
-  const { basis } = captured;
+  const { basis, certificate } = captured;
   const { receipt, target } = basis;
   const { profile, externalAccountId } = request.source.admission.binding;
   if (
@@ -444,6 +463,7 @@ function decodePrerequisites(
     runtime.current.permissionEpoch !== permissionEpoch ||
     runtime.current.userSessionEpoch !== userSessionEpoch ||
     runtime.current.externalAccountId !== externalAccountId ||
+    canonical(runtime.configuration) !== canonical(certificate.runtime.configuration) ||
     !sameMarketScope(runtime.configuration.configuration.source, profile) ||
     effective.valuationAsset !== runtime.configuration.configuration.valuationAsset
   )
@@ -462,6 +482,21 @@ function decodePrerequisites(
     age,
   );
   const loss = decodePreparationLoss(packet.loss, captured, market, capturedAt, age);
+  const originalBudget = z
+    .object({ notional: positiveDecimalSchema })
+    .parse(packet.basis.evidence.budgetProof);
+  const inventory = packet.inventory;
+  const expectedCash = certificate.inventory.accounts.map(({ accountId, state }) => {
+    const bookState = accountId === target.owner.accountId ? basis.book.state : state;
+    const balance = bookState.balances.find(({ asset }) => asset === effective.valuationAsset);
+    return { accountId, available: balance?.available };
+  });
+  if (
+    canonical(inventory.accounts) !== canonical(expectedCash) ||
+    inventory.notional !== originalBudget.notional ||
+    canonical(packet.capability) !== canonical(certificate.capabilities)
+  )
+    fail();
   const validUntil = Math.min(
     basis.originalValidUntil,
     reservation.expiresAt,
@@ -469,10 +504,11 @@ function decodePrerequisites(
     runtime.validUntil,
     market.validUntil,
     loss.validUntil,
+    ...packet.capability.features.map((feature) => feature.expiresAt),
     ...paperRuntimeDependencies.map((name) => runtime.health[name].asOf + age + 1),
   );
   if (Date.now() >= validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
-  return immutable({
+  const facts = immutable({
     kind: 'PAPER_POSTEXECUTION_PREPARATION_PREREQUISITES' as const,
     capturedAt,
     validUntil,
@@ -485,8 +521,16 @@ function decodePrerequisites(
     runtime,
     market,
     loss,
+    inventory,
+    capability: packet.capability,
   });
+  return { facts, certificate, originalIntentId: request.source.admission.intentId };
 }
+
+// Internal composition input. The server port verifies it inside the SQL transaction.
+export type PaperPostexecutionPreparationFacts = NonNullable<
+  ReturnType<typeof decodePrerequisites>
+>;
 
 /** Private server port. The receipt carries no execution authority. */
 export async function createPostgresPaperPostexecutionReservation(options: unknown) {
@@ -528,6 +572,60 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     });
   }
 
+  async function preparation<T extends { readonly validUntil: number }>(
+    raw: Request,
+    io: PaperFundingIo,
+    resolve: (data: PaperPostexecutionPreparationFacts, now: number) => T,
+  ) {
+    const { request, key } = lookup(raw);
+    const result = await database.transaction(
+      request.source.admission.binding.tenantId,
+      io,
+      async (sql) => {
+        const rows = await sql.query<{ result: unknown }>(
+          'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result',
+          [
+            canonical({
+              kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ',
+              key,
+              source: request.source,
+              target: request.target,
+            }),
+          ],
+        );
+        try {
+          if (rows.rows.length !== 1) fail();
+          const now = Date.now();
+          const decoded = decodePrerequisites(rows.rows[0]!.result, key, request, now);
+          return decoded ? resolve(decoded, now) : null;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            ['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)
+          )
+            throw error;
+          if (
+            error instanceof Error &&
+            [
+              'PAPER_RUNTIME_STALE',
+              'PAPER_CURRENT_LOSS_EXPIRED',
+              'PAPER_POSTEXECUTION_PREPARATION_EXPIRED',
+            ].includes(error.message)
+          )
+            throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
+          if (
+            error instanceof Error &&
+            /^PAPER_POSTEXECUTION_PREPARATION_(LIMIT|RISK_[A-Z_]+)$/u.test(error.message)
+          )
+            throw Error('PAPER_ADMISSION_LIMIT', { cause: error });
+          fail();
+        }
+      },
+    );
+    if (result && Date.now() >= result.validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
+    return result;
+  }
+
   return Object.freeze({
     async reserve(request: Request, io: PaperFundingIo): Promise<Readonly<Receipt>> {
       return (await operate(request, io, false)) ?? fail();
@@ -564,43 +662,12 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
       });
     },
     /** Private preflight for fresh Risk. PREPARED persistence is separate. */
-    async readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
-      const { request, key } = lookup(raw);
-      const result = await database.transaction(
-        request.source.admission.binding.tenantId,
-        io,
-        async (sql) => {
-          const rows = await sql.query<{ result: unknown }>(
-            'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result',
-            [
-              canonical({
-                kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ',
-                key,
-                source: request.source,
-                target: request.target,
-              }),
-            ],
-          );
-          try {
-            if (rows.rows.length !== 1) fail();
-            return decodePrerequisites(rows.rows[0]!.result, key, request, Date.now());
-          } catch (error) {
-            if (
-              error instanceof Error &&
-              ['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)
-            )
-              throw error;
-            if (
-              error instanceof Error &&
-              ['PAPER_RUNTIME_STALE', 'PAPER_CURRENT_LOSS_EXPIRED'].includes(error.message)
-            )
-              throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
-            fail();
-          }
-        },
-      );
-      if (result && Date.now() >= result.validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
-      return result;
+    readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
+      return preparation(raw, io, ({ facts }) => facts);
+    },
+    /** Rechecks the existing debit and current Risk without creating PREPARED. */
+    checkPreparationRisk(raw: Request, io: PaperFundingIo) {
+      return preparation(raw, io, evaluatePaperPreparationFacts);
     },
     close: database.close,
   });

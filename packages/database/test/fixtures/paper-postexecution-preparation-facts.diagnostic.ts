@@ -21,9 +21,16 @@ beforeAll(async () => {
   ) AS deployed,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_facts(jsonb)','EXECUTE') AS helper_access,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer)','EXECUTE') AS loss_access,
+    has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_inventory(jsonb,jsonb,bigint)','EXECUTE') AS inventory_access,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') AS rpc_access`);
   expect(rows).toEqual([
-    { deployed: true, helper_access: false, loss_access: false, rpc_access: true },
+    {
+      deployed: true,
+      helper_access: false,
+      loss_access: false,
+      inventory_access: false,
+      rpc_access: true,
+    },
   ]);
 });
 
@@ -64,6 +71,42 @@ it('phase13 successor prerequisites reads the current policy and the exact durab
   }
 });
 
+it.each([false, true])(
+  'phase13 successor prerequisites rechecks Risk for the existing debit (tightened policy %s)',
+  async (tightened) => {
+    const { f, request } = await currentOrderTargetReady();
+    const { tenantId } = f.c.owner;
+    const input = {
+      source: request.source,
+      target: request.target,
+      key: 'evaluate-' + randomUUID(),
+    };
+    const port = await open();
+    try {
+      const receipt = await port.reserve(input, startIo());
+      const effects = await startFixtureEffects(tenantId);
+      if (tightened) {
+        await startFixturePolicy(tenantId, 'USER', { maxOrderNotional: '1' });
+        await expect(port.checkPreparationRisk(input, startIo())).rejects.toThrow(
+          'PAPER_ADMISSION_LIMIT',
+        );
+      } else {
+        const eligibility = await port.checkPreparationRisk(input, startIo());
+        expect(eligibility).toMatchObject({
+          kind: 'PAPER_POSTEXECUTION_PREPARATION_RISK',
+          orderId: receipt.orderId,
+          reservationId: receipt.reservationId,
+          hold: { id: receipt.debits[0].holdId },
+        });
+        expect(eligibility).not.toHaveProperty('permit');
+      }
+      expect(await startFixtureEffects(tenantId)).toEqual(effects);
+    } finally {
+      await port.close();
+    }
+  },
+);
+
 it('phase13 successor prerequisites returns uncertainty after lost COMMIT and rejects changed controls, rules or permission', async () => {
   const { f, request } = await currentOrderTargetReady();
   const { tenantId } = f.c.owner;
@@ -80,7 +123,7 @@ it('phase13 successor prerequisites returns uncertainty after lost COMMIT and re
     const effects = await startFixtureEffects(tenantId);
     reader = await open(proxy.connectionString);
     proxy.arm();
-    await expect(reader.readPreparationPrerequisites(input, startIo())).rejects.toThrow(
+    await expect(reader.checkPreparationRisk(input, startIo())).rejects.toThrow(
       'PAPER_ADMISSION_UNCERTAIN',
     );
     expect(proxy.dropped()).toBe(1);
@@ -115,6 +158,27 @@ it('phase13 successor prerequisites returns uncertainty after lost COMMIT and re
     await reader?.close();
     await proxy.close();
     await writer.close();
+  }
+});
+
+it('phase13 successor prerequisites fails closed when a third durable draft changes the tenant inventory', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const input = {
+    source: request.source,
+    target: request.target,
+    key: 'inventory-' + randomUUID(),
+  };
+  const port = await open();
+  try {
+    await port.reserve(input, startIo());
+    await f.orders.create(f.binding, { ...f.draft, key: randomUUID() }, startIo());
+    const effects = await startFixtureEffects(f.c.owner.tenantId);
+    await expect(port.checkPreparationRisk(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(await startFixtureEffects(f.c.owner.tenantId)).toEqual(effects);
+  } finally {
+    await port.close();
   }
 });
 

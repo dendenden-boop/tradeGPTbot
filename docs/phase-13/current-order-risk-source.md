@@ -236,9 +236,23 @@ the projection and reprices the executed quantity. The successor hold leaves
 the book's economic balances intact. The result expires with its sources or
 at the UTC boundary and leaves the stored loss head and its cursor intact.
 
-The current facts still need to feed the complete preparation Risk calculation
-before a later transaction can record PREPARED. Financial dispatch remains
-disabled for this path.
+The diagnostic now closes the tenant account and book inventory under the same
+locks. Each sibling book must match its authenticated pristine inventory, and
+the target must have the exact successor book and active hold. It rereads the
+intent frequency window and the issued capability, fixed to the model and the
+original deadline. A changed account, extra target draft, additional attempt,
+unrecognized reservation or replaced capability fails closed.
+
+The private Risk check builds the current snapshot and budget from these facts
+before COMMIT. It reprices the retained position, counts the stored successor
+order and debit once, subtracts unreflected holds from available cash and uses
+the current policy and loss evidence. The result identifies the existing order
+and reservation. A tightened policy can reject the check while the original
+hold stays active. The original deadline still bounds any result, and an
+uncertain COMMIT returns no result.
+
+A later atomic transaction must repeat this validation before it can record
+PREPARED. Financial dispatch remains disabled for this path.
 
 ## Acceptance boundary
 
