@@ -251,8 +251,31 @@ and reservation. A tightened policy can reject the check while the original
 hold stays active. The original deadline still bounds any result, and an
 uncertain COMMIT returns no result.
 
-A later atomic transaction must repeat this validation before it can record
-PREPARED. Financial dispatch remains disabled for this path.
+## Durable successor PREPARED
+
+The opt-in PostgreSQL writer repeats the current capture under the same locks.
+It runs fixed database Risk arithmetic over current rules, market, loss,
+health and both policy heads. It verifies that the recomputed debit and notional
+match the original issuance and that the cash after the debit matches the
+current book. The proof binds the order, reservation, book revision, policies,
+runtime observation, market publications and loss projection. A direct RPC call
+through the restricted database role must pass this check too. TypeScript
+independently recomputes Risk and validates the `PREPARED` descriptor before
+COMMIT. A fresh result expires at the earliest verified deadline.
+
+The writer uses a private append-only journal for the exact reserved successor.
+Its `PREPARED` descriptor uses the existing attempt format and retains the
+original command, client ID, admission sequence, decision, reservation and
+expiry. The preparation key is permanent in this journal, and only one key can
+prepare an intent or reservation. Every read and replay reauthenticates current
+ownership and epochs. Exact replay returns the immutable descriptor even after
+the original rule or lease expires. An uncertain COMMIT returns no descriptor.
+The explicit read by the same key can recover a durable result after reconnect.
+
+The journal and its helpers are private to the migration owner. The existing
+pristine START and STOP handlers do not read this journal. PREPARED records no
+START event, transport permit, cash or Portfolio update. Installation through a
+new migration, independent CI and the successor handoff remain pending.
 
 ## Acceptance boundary
 

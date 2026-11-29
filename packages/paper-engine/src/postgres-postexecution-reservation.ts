@@ -22,6 +22,7 @@ import { intersectRiskLimits, policyHeadSchema, riskEvaluationInputSchema } from
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
 import { projectPaperCurrentLoss } from './current-loss-domain.js';
+import { preparePaperExecutionAttempt } from './execution-attempt.js';
 import type { PaperFundingIo } from './funding-domain.js';
 import { preparePaperFrame, type PaperModel } from './model.js';
 import { evaluatePaperPreparationFacts } from './postexecution-preparation-facts.js';
@@ -37,6 +38,16 @@ import { decodePaperRuntimeSource, paperRuntimeDependencies } from './runtime-do
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
 const uuid = z.uuid().refine((id) => id === id.toLowerCase());
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
+const debitSchema = z.strictObject({
+  asset: holdSchema.shape.asset,
+  amount: positiveAmountSchema,
+  holdId: uuid,
+});
+const bookReference = z.strictObject({
+  id: uuid,
+  revision: z.string().regex(/^[1-9][0-9]{0,15}$/u),
+  stateHash: digest,
+});
 const receiptSchema = z.strictObject({
   kind: z.literal('PAPER_POSTEXECUTION_RESERVED'),
   key,
@@ -46,14 +57,8 @@ const receiptSchema = z.strictObject({
   reservationId: uuid,
   certificateId: uuid,
   bookId: uuid,
-  revision: z.string().regex(/^[1-9][0-9]{0,15}$/u),
-  debits: z.tuple([
-    z.strictObject({
-      asset: holdSchema.shape.asset,
-      amount: positiveAmountSchema,
-      holdId: uuid,
-    }),
-  ]),
+  revision: bookReference.shape.revision,
+  debits: z.tuple([debitSchema]),
 });
 const missing = z.strictObject({ kind: z.literal('MISSING'), key });
 const proof = {
@@ -123,6 +128,34 @@ const preparationCapability = z.strictObject({
   adapterVersion: z.literal('paper-spot-l2-taker-v1'),
   features: riskEvaluationInputSchema.shape.capabilities,
 });
+const preparationProof = z.strictObject({
+  kind: z.literal('PAPER_POSTEXECUTION_PREPARATION_PROOF'),
+  capturedAt: timestampSchema,
+  validUntil: timestampSchema,
+  orderId: uuid,
+  intentId: uuid,
+  reservationId: uuid,
+  decisionId: uuid,
+  commandHash: digest,
+  book: bookReference,
+  debit: debitSchema,
+  notional: positiveDecimalSchema,
+  snapshotHash: digest,
+  tradeHash: digest,
+  lossHash: digest,
+  policiesHash: digest,
+  runtimeHash: digest,
+});
+const preparationCheck = z.union([
+  missing,
+  z.strictObject({ facts: z.unknown(), proof: preparationProof }),
+]);
+const preparedContent = { key, attempt: z.unknown(), proof: preparationProof };
+const preparedReply = z.discriminatedUnion('kind', [
+  missing,
+  z.strictObject({ kind: z.literal('REPLAYED'), ...preparedContent }),
+  z.strictObject({ kind: z.literal('WRITTEN'), ...preparedContent, facts: z.unknown() }),
+]);
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -136,7 +169,7 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
       status: z.literal('CREATED'),
       orderVersion: z.literal(0),
     }),
-    book: z.strictObject({ id: uuid, revision: receiptSchema.shape.revision, stateHash: digest }),
+    book: bookReference,
     reservation: z.strictObject({
       id: uuid,
       decisionId: uuid,
@@ -154,10 +187,12 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
+type PreparationRequest = Request & { readonly preparationKey: string };
 type Receipt = z.infer<typeof receiptSchema>;
 type Proof = Omit<z.infer<typeof written>, 'kind'>;
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const requestSchema = z.strictObject({ key, source: z.unknown(), target: z.unknown() });
+const journalRequestSchema = requestSchema.extend({ preparationKey: key });
 
 function fail(): never {
   throw Error('PAPER_ADMISSION_EVIDENCE');
@@ -207,7 +242,7 @@ function verifyCommitment(packet: Proof, request: PaperCurrentOrderRiskRequest, 
   };
 }
 
-function lookup(raw: Request) {
+function lookup(raw: unknown) {
   try {
     validatePaperCurrentRiskJson(raw);
     const parsed = requestSchema.parse(raw);
@@ -532,6 +567,123 @@ export type PaperPostexecutionPreparationFacts = NonNullable<
   ReturnType<typeof decodePrerequisites>
 >;
 
+function decodePreparationCheck(
+  raw: unknown,
+  key: string,
+  request: PaperCurrentOrderRiskRequest,
+  now: number,
+) {
+  validatePaperCurrentRiskJson(raw);
+  const packet = preparationCheck.parse(raw);
+  if ('kind' in packet) {
+    if (packet.key !== key) fail();
+    return null;
+  }
+  const decoded = decodePrerequisites(packet.facts, key, request, now);
+  if (!decoded) fail();
+  const { facts } = decoded;
+  const { receipt } = facts.basis;
+  const { proof } = packet;
+  if (
+    proof.capturedAt !== facts.capturedAt ||
+    proof.validUntil > facts.validUntil ||
+    proof.orderId !== receipt.orderId ||
+    proof.intentId !== receipt.intentId ||
+    proof.reservationId !== receipt.reservationId ||
+    proof.decisionId !== receipt.decisionId ||
+    proof.commandHash !== facts.order.commandHash ||
+    canonical(proof.book) !== canonical(facts.book) ||
+    canonical(proof.debit) !== canonical(receipt.debits[0]) ||
+    proof.notional !== facts.inventory.notional ||
+    proof.snapshotHash !== facts.market.snapshot.hash ||
+    proof.tradeHash !== facts.market.trade.hash ||
+    proof.lossHash !== facts.loss.hash ||
+    proof.policiesHash !== hash(canonical([facts.policies.platform, facts.policies.user])) ||
+    proof.runtimeHash !== facts.runtime.reference.hash
+  )
+    fail();
+  if (now >= proof.validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
+  const result = evaluatePaperPreparationFacts(decoded, now);
+  return {
+    facts,
+    certificate: decoded.certificate,
+    eligibility: immutable({
+      ...result,
+      validUntil: Math.min(result.validUntil, proof.validUntil),
+    }),
+  };
+}
+
+function decodePreparedAttempt(
+  raw: unknown,
+  key: string,
+  preparationKey: string,
+  request: PaperCurrentOrderRiskRequest,
+  read: boolean,
+  now: number,
+) {
+  validatePaperCurrentRiskJson(raw);
+  const packet = preparedReply.parse(raw);
+  if (packet.key !== preparationKey) fail();
+  if (packet.kind === 'MISSING') {
+    if (!read) fail();
+    return null;
+  }
+  const state = z.object({ request: z.unknown() }).parse(packet.attempt);
+  const attempt = preparePaperExecutionAttempt(state.request);
+  const { admission, preparedAt } = attempt.request;
+  const { proof } = packet;
+  const { orderId, intentId, commandHash } = request.target;
+  if (
+    canonical(attempt) !== canonical(packet.attempt) ||
+    orderId !== admission.orderId ||
+    orderId !== proof.orderId ||
+    intentId !== admission.intentId ||
+    intentId !== proof.intentId ||
+    commandHash !== admission.commandHash ||
+    commandHash !== proof.commandHash ||
+    canonical(admission.binding) !== canonical(request.source.admission.binding) ||
+    admission.reservationId !== proof.reservationId ||
+    admission.decisionId !== proof.decisionId ||
+    proof.capturedAt > preparedAt ||
+    preparedAt > now ||
+    preparedAt >= proof.validUntil ||
+    proof.validUntil > admission.expiresAt
+  )
+    fail();
+  if (packet.kind === 'REPLAYED') return { attempt, freshUntil: null };
+  if (read) fail();
+  const check = decodePreparationCheck({ facts: packet.facts, proof }, key, request, now);
+  if (!check) fail();
+  const { basis } = check.facts;
+  if (
+    admission.dbInstrumentId !== basis.target.dbInstrumentId ||
+    admission.dbRuleId !== basis.target.dbRuleId ||
+    admission.admissionSequence !== check.certificate.revision ||
+    admission.admittedAt !== basis.appliedAt ||
+    admission.expiresAt !== basis.reservationExpiresAt
+  )
+    fail();
+  return { attempt, freshUntil: check.eligibility.validUntil };
+}
+
+function preparationError(error: unknown): never {
+  if (error instanceof Error) {
+    if (['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)) throw error;
+    if (
+      [
+        'PAPER_RUNTIME_STALE',
+        'PAPER_CURRENT_LOSS_EXPIRED',
+        'PAPER_POSTEXECUTION_PREPARATION_EXPIRED',
+      ].includes(error.message)
+    )
+      throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
+    if (/^PAPER_POSTEXECUTION_PREPARATION_(LIMIT|RISK_[A-Z_]+)$/u.test(error.message))
+      throw Error('PAPER_ADMISSION_LIMIT', { cause: error });
+  }
+  fail();
+}
+
 /** Private server port. The receipt carries no execution authority. */
 export async function createPostgresPaperPostexecutionReservation(options: unknown) {
   const database = await openPaperAdmissionDatabase(options);
@@ -575,7 +727,13 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
   async function preparation<T extends { readonly validUntil: number }>(
     raw: Request,
     io: PaperFundingIo,
-    resolve: (data: PaperPostexecutionPreparationFacts, now: number) => T,
+    kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' | 'PAPER_POSTEXECUTION_PREPARATION_CHECK',
+    resolve: (
+      packet: unknown,
+      key: string,
+      request: PaperCurrentOrderRiskRequest,
+      now: number,
+    ) => T | null,
   ) {
     const { request, key } = lookup(raw);
     const result = await database.transaction(
@@ -586,7 +744,7 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
           'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result',
           [
             canonical({
-              kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ',
+              kind,
               key,
               source: request.source,
               target: request.target,
@@ -595,35 +753,62 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
         );
         try {
           if (rows.rows.length !== 1) fail();
-          const now = Date.now();
-          const decoded = decodePrerequisites(rows.rows[0]!.result, key, request, now);
-          return decoded ? resolve(decoded, now) : null;
+          return resolve(rows.rows[0]!.result, key, request, Date.now());
         } catch (error) {
-          if (
-            error instanceof Error &&
-            ['PAPER_ADMISSION_EXPIRED', 'PAPER_ADMISSION_LIMIT'].includes(error.message)
-          )
-            throw error;
-          if (
-            error instanceof Error &&
-            [
-              'PAPER_RUNTIME_STALE',
-              'PAPER_CURRENT_LOSS_EXPIRED',
-              'PAPER_POSTEXECUTION_PREPARATION_EXPIRED',
-            ].includes(error.message)
-          )
-            throw Error('PAPER_ADMISSION_EXPIRED', { cause: error });
-          if (
-            error instanceof Error &&
-            /^PAPER_POSTEXECUTION_PREPARATION_(LIMIT|RISK_[A-Z_]+)$/u.test(error.message)
-          )
-            throw Error('PAPER_ADMISSION_LIMIT', { cause: error });
-          fail();
+          preparationError(error);
         }
       },
     );
     if (result && Date.now() >= result.validUntil) throw Error('PAPER_ADMISSION_EXPIRED');
     return result;
+  }
+
+  async function journal(raw: PreparationRequest, io: PaperFundingIo, read: boolean) {
+    try {
+      validatePaperCurrentRiskJson(raw);
+    } catch {
+      throw Error('PAPER_ADMISSION_INPUT');
+    }
+    const parsed = journalRequestSchema.safeParse(raw);
+    if (!parsed.success) throw Error('PAPER_ADMISSION_INPUT');
+    const { preparationKey, ...selection } = parsed.data;
+    const { request, key } = lookup(selection);
+    const result = await database.transaction(
+      request.source.admission.binding.tenantId,
+      io,
+      async (sql) => {
+        const rows = await sql.query<{ result: unknown }>(
+          read
+            ? 'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result'
+            : 'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result',
+          [
+            canonical({
+              kind: read ? 'PAPER_POSTEXECUTION_PREPARED_READ' : 'PAPER_POSTEXECUTION_PREPARE',
+              key,
+              preparationKey,
+              source: request.source,
+              target: request.target,
+            }),
+          ],
+        );
+        try {
+          if (rows.rows.length !== 1) fail();
+          return decodePreparedAttempt(
+            rows.rows[0]!.result,
+            key,
+            preparationKey,
+            request,
+            read,
+            Date.now(),
+          );
+        } catch (error) {
+          preparationError(error);
+        }
+      },
+    );
+    if (result?.freshUntil != null && Date.now() >= result.freshUntil)
+      throw Error('PAPER_ADMISSION_EXPIRED');
+    return result?.attempt ?? null;
   }
 
   return Object.freeze({
@@ -663,11 +848,29 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     },
     /** Private preflight for fresh Risk. PREPARED persistence is separate. */
     readPreparationPrerequisites(raw: Request, io: PaperFundingIo) {
-      return preparation(raw, io, ({ facts }) => facts);
+      return preparation(
+        raw,
+        io,
+        'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ',
+        (packet, key, request, now) =>
+          decodePrerequisites(packet, key, request, now)?.facts ?? null,
+      );
     },
     /** Rechecks the existing debit and current Risk without creating PREPARED. */
     checkPreparationRisk(raw: Request, io: PaperFundingIo) {
-      return preparation(raw, io, evaluatePaperPreparationFacts);
+      return preparation(
+        raw,
+        io,
+        'PAPER_POSTEXECUTION_PREPARATION_CHECK',
+        (packet, key, request, now) =>
+          decodePreparationCheck(packet, key, request, now)?.eligibility ?? null,
+      );
+    },
+    async prepareReservedSuccessor(raw: PreparationRequest, io: PaperFundingIo) {
+      return (await journal(raw, io, false)) ?? fail();
+    },
+    readReservedSuccessorPreparation(raw: PreparationRequest, io: PaperFundingIo) {
+      return journal(raw, io, true);
     },
     close: database.close,
   });

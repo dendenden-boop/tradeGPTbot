@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
+import { Client } from 'pg';
 import { decimalCompare, parseDecimal } from '@ctp/exchange-core';
 import type { DurableMarketSnapshot } from '@ctp/market-data';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
@@ -22,6 +23,10 @@ beforeAll(async () => {
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_facts(jsonb)','EXECUTE') AS helper_access,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer)','EXECUTE') AS loss_access,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_inventory(jsonb,jsonb,bigint)','EXECUTE') AS inventory_access,
+    has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_proof(jsonb)','EXECUTE') AS proof_access,
+    has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_journal_call(jsonb,boolean)','EXECUTE') AS journal_access,
+    has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_journal','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS table_access,
+    (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='ctp_paper.postexecution_preparation_journal'::regclass) AS force_rls,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') AS rpc_access`);
   expect(rows).toEqual([
     {
@@ -29,6 +34,10 @@ beforeAll(async () => {
       helper_access: false,
       loss_access: false,
       inventory_access: false,
+      proof_access: false,
+      journal_access: false,
+      table_access: false,
+      force_rls: true,
       rpc_access: true,
     },
   ]);
@@ -36,6 +45,174 @@ beforeAll(async () => {
 
 const open = (connectionString = startFixtureConnection()) =>
   createPostgresPaperPostexecutionReservation({ connectionString, environment: 'test' });
+
+async function callWithDatabaseRole(tenantId: string, request: unknown, write = false) {
+  const pg = new Client({ connectionString: startFixtureConnection(), statement_timeout: 2000 });
+  try {
+    await pg.connect();
+    await pg.query('BEGIN');
+    await pg.query("SELECT set_config('app.tenant_id',$1,true)", [tenantId]);
+    const rows = await pg.query<{ result: unknown }>(
+      write
+        ? 'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result'
+        : 'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result',
+      [JSON.stringify(request)],
+    );
+    await pg.query('COMMIT');
+    return rows.rows[0]?.result;
+  } finally {
+    await pg.end();
+  }
+}
+
+it.each([false, true])(
+  'phase13 successor prerequisites applies a fixed database Risk proof (tightened policy %s)',
+  async (tightened) => {
+    const { f, request } = await currentOrderTargetReady();
+    const { tenantId } = f.c.owner;
+    const input = { source: request.source, target: request.target, key: 'proof-' + randomUUID() };
+    const port = await open();
+    try {
+      const receipt = await port.reserve(input, startIo());
+      if (tightened) await startFixturePolicy(tenantId, 'USER', { maxOrderNotional: '1' });
+      const outcome = callWithDatabaseRole(tenantId, {
+        ...input,
+        kind: 'PAPER_POSTEXECUTION_PREPARATION_CHECK',
+      });
+      if (tightened) {
+        await expect(outcome).rejects.toThrow('PAPER_ADMISSION_LIMIT');
+      } else {
+        await expect(outcome).resolves.toMatchObject({
+          facts: { kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS' },
+          proof: { reservationId: receipt.reservationId, debit: receipt.debits[0] },
+        });
+      }
+    } finally {
+      await port.close();
+    }
+  },
+);
+
+it('phase13 successor prerequisites writes PREPARED once across concurrent exact calls', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const { tenantId } = f.c.owner;
+  const reserve = {
+    source: request.source,
+    target: request.target,
+    key: 'reserve-' + randomUUID(),
+  };
+  const input = { ...reserve, preparationKey: 'prepare-' + randomUUID() };
+  const port = await open();
+  const concurrent = await open();
+  try {
+    const receipt = await port.reserve(reserve, startIo());
+    const effects = await startFixtureEffects(tenantId);
+    const [first, replay] = await Promise.all([
+      port.prepareReservedSuccessor(input, startIo()),
+      concurrent.prepareReservedSuccessor(input, startIo()),
+    ]);
+    expect(first).toEqual(replay);
+    expect(first).toMatchObject({
+      phase: 'PREPARED',
+      revision: '1',
+      startedAt: null,
+      request: { admission: { orderId: receipt.orderId, reservationId: receipt.reservationId } },
+    });
+    expect(first).not.toHaveProperty('permit');
+    const rows = await startFixtureSql(
+      `SELECT
+        (SELECT count(*)::int FROM ctp_paper.postexecution_preparation_journal WHERE tenant_id=$1 AND reservation_id=$2) AS prepared,
+        (SELECT count(*)::int FROM ctp_paper.attempt_preparation WHERE tenant_id=$1 AND reservation_id=$2) AS pristine,
+        (SELECT count(*)::int FROM ctp_paper.attempt_start WHERE tenant_id=$1 AND reservation_id=$2) AS started,
+        (SELECT count(*)::int FROM public.submission_attempt WHERE "tenantId"=$1 AND "orderId"=$3) AS native`,
+      [tenantId, receipt.reservationId, receipt.orderId],
+    );
+    expect(rows.rows).toEqual([{ prepared: 1, pristine: 0, started: 0, native: 0 }]);
+    await expect(
+      startFixtureSql(
+        `UPDATE ctp_paper.postexecution_preparation_journal SET record_hash=record_hash
+      WHERE tenant_id=$1 AND reservation_id=$2`,
+        [tenantId, receipt.reservationId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+    expect(await startFixtureEffects(tenantId)).toEqual(effects);
+    await expect(
+      port.readReservedSuccessorPreparation({ ...input, preparationKey: randomUUID() }, startIo()),
+    ).rejects.toThrow('PAPER_ADMISSION_CONFLICT');
+  } finally {
+    await port.close();
+    await concurrent.close();
+  }
+});
+
+it('phase13 successor prerequisites direct database writer rejects tightened policy without recording PREPARED', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const { tenantId } = f.c.owner;
+  const reserve = {
+    source: request.source,
+    target: request.target,
+    key: 'reserve-' + randomUUID(),
+  };
+  const input = { ...reserve, preparationKey: 'prepare-' + randomUUID() };
+  const port = await open();
+  try {
+    await port.reserve(reserve, startIo());
+    const effects = await startFixtureEffects(tenantId);
+    await startFixturePolicy(tenantId, 'USER', { maxOrderNotional: '1' });
+    await expect(
+      callWithDatabaseRole(tenantId, { ...input, kind: 'PAPER_POSTEXECUTION_PREPARE' }, true),
+    ).rejects.toThrow('PAPER_ADMISSION_LIMIT');
+    expect(await port.readReservedSuccessorPreparation(input, startIo())).toBeNull();
+    expect(await startFixtureEffects(tenantId)).toEqual(effects);
+  } finally {
+    await port.close();
+  }
+});
+
+it('phase13 successor prerequisites recovers one lost PREPARED COMMIT after reconnect and rule retirement', async () => {
+  const { f, request } = await currentOrderTargetReady();
+  const { tenantId } = f.c.owner;
+  const reserve = {
+    source: request.source,
+    target: request.target,
+    key: 'reserve-' + randomUUID(),
+  };
+  const input = { ...reserve, preparationKey: 'prepare-' + randomUUID() };
+  const port = await open();
+  const proxy = await registryCommitProxy(startFixtureConnection(), 'PAPER_ADMISSION');
+  const connection = await open(proxy.connectionString);
+  try {
+    const receipt = await port.reserve(reserve, startIo());
+    const effects = await startFixtureEffects(tenantId);
+    proxy.arm();
+    await expect(connection.prepareReservedSuccessor(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_UNCERTAIN',
+    );
+    expect(proxy.dropped()).toBe(1);
+    await connection.close();
+    await startFixtureSql(
+      'UPDATE public.instrument_rule_version SET "isCurrent"=false WHERE id=$1',
+      [f.f.s.key.dbRuleId],
+    );
+    const recovered = await port.readReservedSuccessorPreparation(input, startIo());
+    expect(recovered).toMatchObject({
+      phase: 'PREPARED',
+      request: { admission: { reservationId: receipt.reservationId } },
+    });
+    expect(await port.prepareReservedSuccessor(input, startIo())).toEqual(recovered);
+    expect(await startFixtureEffects(tenantId)).toEqual(effects);
+    await startFixtureSql('UPDATE public."user" SET "sessionEpoch"="sessionEpoch"+1 WHERE id=$1', [
+      tenantId,
+    ]);
+    await expect(port.readReservedSuccessorPreparation(input, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_SCOPE',
+    );
+  } finally {
+    await connection.close();
+    await port.close();
+    await proxy.close();
+  }
+});
 
 it('phase13 successor prerequisites reads the current policy and the exact durable hold together', async () => {
   const { f, request } = await currentOrderTargetReady();
@@ -189,9 +366,11 @@ it('phase13 successor prerequisites reads a newer book and preserves its lease a
   const writer = await open();
   try {
     await writer.reserve(input, startIo());
-    const effects = await startFixtureEffects(tenantId);
-    const initial = await writer.readPreparationPrerequisites(input, startIo());
-    const head = await f.snapshots.read(f.f.s.key, startIo());
+    const [effects, head, trade] = await Promise.all([
+      startFixtureEffects(tenantId),
+      f.snapshots.read(f.f.s.key, startIo()),
+      f.trades.read(f.f.p.key, startIo()),
+    ]);
     const next = structuredClone(head.publication);
     next.id = randomUUID();
     next.expectedRevision = head.revision;
@@ -203,7 +382,7 @@ it('phase13 successor prerequisites reads a newer book and preserves its lease a
     expect((await f.snapshots.publish(next, startIo())).status).toBe('APPLIED');
     const facts = await writer.readPreparationPrerequisites(input, startIo());
     expect(facts?.market.snapshot.id).toBe(next.id);
-    expect(facts?.market.trade.id).toBe(initial?.market.trade.id);
+    expect(facts?.market.trade.id).toBe(trade.id);
     expect(facts!.validUntil).toBeLessThanOrEqual(facts!.basis.originalValidUntil);
     const duplicate = structuredClone(next);
     duplicate.id = randomUUID();

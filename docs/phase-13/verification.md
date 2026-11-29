@@ -1,5 +1,47 @@
 # PHASE 13 verification
 
+## Atomic PREPARED for the reserved PAPER successor — 29 November 2026
+
+The unit RED distinguished the old facts-only call from the new proof RPC.
+With the previous SQL loaded on PostgreSQL, both direct-role cases returned
+`PAPER_ADMISSION_INPUT`. The affirmative case and the case with a tightened
+policy both needed the new fixed proof. An initial candidate install also
+exposed a PostgreSQL syntax error in the journal route check. Parentheses
+around the `CASE` expression corrected the parser error.
+
+The first native execution passed 14 of 15 cases. The existing equivalent
+ticker scenario expired on its final read. Its fixture now reads the original
+trade from its independent journal and runs the initial independent reads
+together. The applied publication, duplicate result, same trade identity and
+unchanged deadline assertions are retained. Source deadlines are unchanged.
+
+The diagnostic writer verifies current Risk on both sides of the database
+boundary, then commits an immutable `PREPARED` attempt with the original
+admission identity and deadline. The journal holds a hashed proof of the
+current cash, book, policies, runtime, market and UTC loss sources. A separate
+read recovers the stored attempt after an uncertain COMMIT.
+
+All 15 selected cases passed on Windows PostgreSQL 17.11 with `fsync=on`
+and a `NOSUPERUSER NOBYPASSRLS` migration owner. They verified one journal
+record under concurrent exact requests, replay after rule retirement, lost
+COMMIT recovery, authorization revocation and direct-role policy rejection.
+The role has no direct journal or helper access. A journal update was
+rejected, and no pristine, START or native attempt was added for the target.
+Financial row counts and debits stayed equal. The 73-migration deployment
+and empty reset passed. The PASS scratch cluster was removed after saving the
+reports and server log. Server log SHA-256
+`3a97024d47a36afb77e577f77f121f26100bee4aad9c5f63f4fa3aaa58539963`.
+
+The initial parallel Windows regression reported two HTTP timeouts and six
+failures in the native runner's timing and child-process tests. The isolated
+repeats with the standard Vitest loader passed all 6,777 unit and 41 HTTP
+tests with the original limits. Formatting, documentation, full lint, root
+type checking and the Paper Engine build passed.
+
+The fixture over migration 73 is still opt-in. Migration packaging,
+independent CI and the successor handoff remain open. PHASE 13 stays
+IN_PROGRESS.
+
 ## Current Risk for the reserved PAPER successor — 28 November 2026
 
 The RED unit test reproduced rejection of a preparation packet that carries

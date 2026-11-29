@@ -19,8 +19,12 @@ An isolated PostgreSQL diagnostic now covers the historical hold, current
 authorization, controls, rule, policies, runtime, snapshot, trade and a bounded
 UTC loss projection in one transaction. The private check also verifies the
 closed tenant inventory, issued capability and current intent frequency and
-runs the common Risk calculation within that transaction. PREPARED persistence
-and independent CI are still required.
+runs the common Risk calculation within that transaction. The [diagnostic
+PREPARED writer](current-order-risk-source.md#durable-successor-prepared)
+requires both the fixed PostgreSQL proof and the TypeScript verification for a
+fresh server result. It preserves the immutable attempt across key replay and
+provides a read to reconcile uncertain COMMIT. Migration packaging, independent
+CI and the successor handoff are still required.
 
 ## Historical restricted-owner acceptance checkpoint
 

@@ -6,6 +6,7 @@ import * as server from '../src/risk.js';
 import * as pure from '../src/index.js';
 import { currentOrderRiskFixture } from './current-order-risk-fixtures.js';
 import { projectPaperCurrentLoss } from '../src/current-loss-domain.js';
+import { preparePaperExecutionAttempt } from '../src/execution-attempt.js';
 import { decodePaperCurrentRiskContents } from '../src/postgres-current-risk.js';
 import { createPostgresPaperPostexecutionReservation } from '../src/postgres-postexecution-reservation.js';
 import {
@@ -468,31 +469,107 @@ it('reads current preparation prerequisites with the historical basis in one tra
     ]);
     expect(fake.queries.at(-1)).toBe('COMMIT');
     fake.requests = [];
+    const proofPacket = {
+      kind: 'PAPER_POSTEXECUTION_PREPARATION_PROOF',
+      capturedAt,
+      validUntil: fresh.loss.projection.validUntil,
+      orderId: proof.receipt.orderId,
+      intentId: proof.receipt.intentId,
+      reservationId: proof.receipt.reservationId,
+      decisionId: proof.receipt.decisionId,
+      commandHash: request.target.commandHash,
+      book: fresh.book,
+      debit: proof.receipt.debits[0],
+      notional: fresh.inventory.notional,
+      snapshotHash: fresh.market.snapshot.hash,
+      tradeHash: fresh.market.trade.hash,
+      lossHash: fresh.loss.projection.hash,
+      policiesHash: createHash('sha256').update(canonical(original.source.policies)).digest('hex'),
+      runtimeHash: certificate.runtime.reference.hash,
+    };
+    fake.payload = { facts: fresh, proof: proofPacket };
     await expect(port.checkPreparationRisk(request, io())).resolves.toMatchObject({
       kind: 'PAPER_POSTEXECUTION_PREPARATION_RISK',
       reservationId: proof.receipt.reservationId,
       orderId: proof.receipt.orderId,
     });
-    expect(fake.requests).toEqual([
-      { ...request, kind: 'PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' },
-    ]);
+    expect(fake.requests).toEqual([{ ...request, kind: 'PAPER_POSTEXECUTION_PREPARATION_CHECK' }]);
     expect(fake.queries.at(-1)).toBe('COMMIT');
+    const journalInput = { ...request, preparationKey: 'successor-unit-preparation' };
+    const target = proof.evidence.result.target;
+    const attempt = preparePaperExecutionAttempt({
+      attemptId: randomUUID(),
+      preparedAt: capturedAt,
+      admission: {
+        binding: request.source.admission.binding,
+        orderId: target.orderId,
+        intentId: target.intentId,
+        decisionId: proof.receipt.decisionId,
+        reservationId: proof.receipt.reservationId,
+        dbInstrumentId: target.dbInstrumentId,
+        dbRuleId: target.dbRuleId,
+        command: target.command,
+        commandHash: target.commandHash,
+        admissionSequence: certificate.revision,
+        admittedAt: capturedAt,
+        expiresAt: original.expiresAt,
+      },
+    });
+    const written = {
+      kind: 'WRITTEN',
+      key: journalInput.preparationKey,
+      facts: fresh,
+      proof: proofPacket,
+      attempt,
+    };
+    fake.payload = written;
+    await expect(port.prepareReservedSuccessor(journalInput, io())).resolves.toEqual(attempt);
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    fake.payload = { ...written, attempt: { ...attempt, startedAt: capturedAt } };
+    await expect(port.prepareReservedSuccessor(journalInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = written;
+    fake.commitFailure = true;
+    await expect(port.prepareReservedSuccessor(journalInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_UNCERTAIN',
+    );
+    fake.commitFailure = false;
     fake.payload = {
-      ...fresh,
-      inventory: { ...fresh.inventory, accounts: [] },
+      kind: 'REPLAYED',
+      key: journalInput.preparationKey,
+      proof: proofPacket,
+      attempt,
+    };
+    vi.mocked(Date.now).mockReturnValue(original.expiresAt + 1);
+    await expect(port.readReservedSuccessorPreparation(journalInput, io())).resolves.toEqual(
+      attempt,
+    );
+    vi.mocked(Date.now).mockReturnValue(capturedAt);
+    fake.payload = {
+      facts: { ...fresh, inventory: { ...fresh.inventory, accounts: [] } },
+      proof: proofPacket,
     };
     await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
       'PAPER_ADMISSION_EVIDENCE',
     );
     expect(fake.queries.at(-1)).toBe('ROLLBACK');
     fake.payload = {
-      ...fresh,
-      inventory: { ...fresh.inventory, notional: '1' },
+      facts: { ...fresh, inventory: { ...fresh.inventory, notional: '1' } },
+      proof: proofPacket,
     };
     await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
       'PAPER_ADMISSION_EVIDENCE',
     );
-    fake.payload = { ...fresh, capability: { ...fresh.capability, features: [] } };
+    fake.payload = {
+      facts: { ...fresh, capability: { ...fresh.capability, features: [] } },
+      proof: proofPacket,
+    };
+    await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = { facts: fresh, proof: { ...proofPacket, lossHash: '0'.repeat(64) } };
     await expect(port.checkPreparationRisk(request, io())).rejects.toThrow(
       'PAPER_ADMISSION_EVIDENCE',
     );

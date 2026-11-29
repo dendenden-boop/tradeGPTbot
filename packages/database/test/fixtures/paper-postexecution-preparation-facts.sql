@@ -302,9 +302,214 @@ BEGIN
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
 END $$;
 
+-- The restricted role must satisfy this fixed proof even when it calls the RPC
+-- directly. The facts were read under our locks, never provided by the caller.
+CREATE FUNCTION ctp_paper.postexecution_preparation_proof(facts jsonb) RETURNS jsonb
+ LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE basis jsonb:=facts->'basis'; receipt jsonb:=basis->'receipt';
+ saved jsonb:=basis #> '{evidence,result}'; target jsonb:=saved->'target';
+ original jsonb:=(saved #>> '{certificate,text}')::jsonb; input jsonb;
+ current_book jsonb:=(basis #>> '{book,state}')::jsonb;
+ cap jsonb:=facts->'capability'; loss jsonb:=facts #> '{loss,projection}';
+ snap jsonb:=(facts #>> '{market,snapshot,text}')::jsonb;
+ debit jsonb:=receipt #> '{debits,0}'; quote text:=debit->>'asset'; cash numeric; held numeric;
+ ts bigint:=(facts->>'capturedAt')::bigint; expiry bigint; age integer;
+ health jsonb; feature jsonb; proof record;
+BEGIN
+ IF facts->>'kind' IS DISTINCT FROM 'PAPER_POSTEXECUTION_PREPARATION_FACTS'
+  OR target #>> '{command,timeInForce}'='POST_ONLY' THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ age:=(facts #>> '{loss,input,maxEvidenceAgeMs}')::integer;
+ health:=(facts #>> '{runtime,publication,text}')::jsonb #> '{observation,health}';
+ IF age IS NULL OR age NOT BETWEEN 1 AND 5000 OR jsonb_typeof(health) IS DISTINCT FROM 'object'
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ expiry:=least((original->>'expiresAt')::bigint,(facts #>> '{reservation,expiresAt}')::bigint,
+  (facts #>> '{rule,expiresAt}')::bigint,(snap #>> '{record,instrument,expiryAt}')::bigint,(loss->>'validUntil')::bigint,
+  (SELECT min((value->>'asOf')::bigint+age+1) FROM jsonb_each(health)));
+ IF expiry IS NULL OR expiry<=ts THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+
+ -- The previous proof's cash and exposure start before the successor debit.
+ -- Use that same arithmetic with today's locked sources. The result must
+ -- agree with cash after the existing hold on the current book.
+ input:=original||jsonb_build_object('createdAt',ts,'expiresAt',expiry,'source',
+  (original->'source')||jsonb_build_object('market',facts->'market','runtime',facts->'runtime',
+   'policies',facts->'policies','loss',jsonb_build_object('text',loss::text),'lossInput',facts #> '{loss,input}',
+   'ordersInLastMinute',greatest(1,(facts #>> '{inventory,ordersInLastMinute}')::integer)
+    -CASE WHEN (target->>'createdAt')::bigint<ts-60000 THEN 1 ELSE 0 END));
+ SELECT * INTO STRICT proof FROM ctp_paper.derive_postexecution_risk(
+  saved||jsonb_build_object('certificate',jsonb_build_object('text',input::text)));
+ -- Current controls were checked by the locked capture. Check the actual
+ -- issued capability separately, retaining its original verification clock.
+ SELECT value INTO STRICT feature FROM jsonb_array_elements(cap->'features')
+  WHERE value->>'feature'=CASE target #>> '{command,type}' WHEN 'LIMIT' THEN 'LIMIT_ORDER' WHEN 'MARKET' THEN 'MARKET_ORDER' END;
+ IF proof."orderProof"->'rulesAllowed' IS DISTINCT FROM 'true'::jsonb
+  OR cap->>'adapterVersion' IS DISTINCT FROM 'paper-spot-l2-taker-v1'
+  OR feature->'profile' IS DISTINCT FROM original #> '{source,request,admission,binding,profile}'
+  OR feature->>'support' IS DISTINCT FROM 'SUPPORTED' OR feature->>'implementation' IS DISTINCT FROM 'SYNTHETIC'
+  OR feature->'adapterVersion' IS DISTINCT FROM cap->'adapterVersion'
+  OR feature->'constraints' IS DISTINCT FROM jsonb_build_object('instrumentIds',jsonb_build_array(target #> '{command,instrumentId}'))
+  OR feature->'checkedAt' IS DISTINCT FROM original #> '{source,capability,checkedAt}'
+  OR (feature->>'checkedAt')::bigint>ts OR feature->'expiresAt' IS DISTINCT FROM original->'expiresAt'
+  OR proof."cashProof"->>'asset' IS DISTINCT FROM quote
+  OR proof."cashProof"->>'amount' IS DISTINCT FROM debit->>'amount'
+  OR proof."budgetProof"->'notional' IS DISTINCT FROM facts #> '{inventory,notional}'
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ IF proof."operationalProof"->'runtimeReady' IS DISTINCT FROM 'true'::jsonb
+  OR proof."budgetProof"->'withinLimits' IS DISTINCT FROM 'true'::jsonb
+  OR proof."policyProof"->'marketAllowed' IS DISTINCT FROM 'true'::jsonb
+  OR proof."policyProof"->'lossAllowed' IS DISTINCT FROM 'true'::jsonb
+  OR proof."commitmentProof"->'ready' IS DISTINCT FROM 'true'::jsonb
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_LIMIT'; END IF;
+ SELECT (value->>'available')::numeric INTO STRICT cash FROM jsonb_array_elements(current_book->'balances') WHERE value->>'asset'=quote;
+ SELECT coalesce(sum((value->>'amount')::numeric),0) INTO held FROM jsonb_array_elements(current_book->'holds');
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(current_book->'holds') WHERE value->>'asset' IS DISTINCT FROM quote
+    OR value->>'status' IS DISTINCT FROM 'RESERVED' OR value->'reflected' IS DISTINCT FROM 'false'::jsonb)
+  OR cash-held IS DISTINCT FROM (proof."cashProof"->>'remaining')::numeric
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ IF floor(extract(epoch FROM clock_timestamp())*1000)::bigint>=expiry THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ RETURN jsonb_build_object('kind','PAPER_POSTEXECUTION_PREPARATION_PROOF','capturedAt',ts,'validUntil',expiry,
+  'orderId',receipt->'orderId','intentId',receipt->'intentId','reservationId',receipt->'reservationId','decisionId',receipt->'decisionId',
+  'commandHash',target->'commandHash','book',facts->'book','debit',debit,'notional',proof."budgetProof"->'notional',
+  'snapshotHash',facts #> '{market,snapshot,hash}','tradeHash',facts #> '{market,trade,hash}','lossHash',loss->'hash',
+  'policiesHash',encode(sha256(convert_to(ctp_admission.canonical(facts->'policies'),'UTF8')),'hex'),
+  'runtimeHash',facts #> '{runtime,publication,hash}');
+EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR numeric_value_out_of_range OR division_by_zero
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
+END $$;
+
+CREATE FUNCTION ctp_paper.postexecution_preparation_check(p jsonb) RETURNS jsonb
+ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE facts jsonb;
+BEGIN
+ facts:=ctp_paper.postexecution_preparation_facts(p||jsonb_build_object('kind','PAPER_POSTEXECUTION_PREPARATION_FACTS_READ'));
+ IF facts->>'kind'='MISSING' THEN RETURN facts; END IF;
+ RETURN jsonb_build_object('facts',facts,'proof',ctp_paper.postexecution_preparation_proof(facts));
+END $$;
+
+-- Kept apart from the pristine attempt journal. Its existing START and STOP
+-- paths cannot adopt this history before the successor transition is defined.
+CREATE TABLE ctp_paper.postexecution_preparation_journal (
+ tenant_id uuid NOT NULL, preparation_key text NOT NULL CHECK(preparation_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+ intent_id uuid NOT NULL, reservation_id uuid NOT NULL, attempt_id uuid NOT NULL,
+ request jsonb NOT NULL CHECK(octet_length(request::text)<=24576),
+ state jsonb NOT NULL CHECK(octet_length(state::text)<=16384),
+ proof jsonb NOT NULL CHECK(octet_length(proof::text)<=8192),
+ record_hash bytea NOT NULL CHECK(record_hash=sha256(convert_to(jsonb_build_object('request',request,'state',state,'proof',proof)::text,'UTF8'))),
+ PRIMARY KEY(tenant_id,preparation_key), UNIQUE(tenant_id,intent_id), UNIQUE(tenant_id,reservation_id), UNIQUE(tenant_id,attempt_id)
+);
+ALTER TABLE ctp_paper.postexecution_preparation_journal ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ctp_paper.postexecution_preparation_journal FORCE ROW LEVEL SECURITY;
+CREATE POLICY postexecution_preparation_tenant ON ctp_paper.postexecution_preparation_journal
+ USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+ WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+CREATE TRIGGER postexecution_preparation_immutable BEFORE UPDATE OR DELETE ON ctp_paper.postexecution_preparation_journal
+ FOR EACH ROW EXECUTE FUNCTION public.ctp_immutable_row();
+CREATE TRIGGER postexecution_preparation_no_truncate BEFORE TRUNCATE ON ctp_paper.postexecution_preparation_journal
+ FOR EACH STATEMENT EXECUTE FUNCTION public.ctp_immutable_row();
+REVOKE ALL ON ctp_paper.postexecution_preparation_journal FROM PUBLIC,ctp_paper_risk_admission;
+
+CREATE FUNCTION ctp_paper.postexecution_prepared_state(i ctp_paper.admission_issuance,c ctp_paper.current_risk_certificate,
+ cmd ctp_execution.command,attempt uuid,prepared bigint) RETURNS jsonb
+ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE term jsonb;
+BEGIN
+ IF prepared IS NULL OR prepared<i.created_ms OR prepared>=c.expires_ms OR cmd.operation<>'PLACE'
+  OR encode(cmd."commandHash",'hex') IS DISTINCT FROM i.request->>'commandHash'
+  OR cmd.binding::jsonb IS DISTINCT FROM i.request->'binding' OR cmd."orderId"<>i.order_id OR cmd."intentId"<>i.intent_id
+  OR cmd.draft::jsonb->>'dbRuleId' IS DISTINCT FROM i.rule_id::text
+  OR cmd."commandHash" IS DISTINCT FROM sha256(convert_to(ctp_admission.canonical(jsonb_build_object(
+    'operation','createOrder','binding',cmd.binding::jsonb,'command',cmd.command::jsonb)),'UTF8'))
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+ term:=jsonb_build_object('attemptId',attempt,'preparedAt',prepared,'admission',jsonb_build_object(
+  'binding',i.request->'binding','orderId',i.order_id,'intentId',i.intent_id,'decisionId',i.decision_id,
+  'reservationId',i.reservation_id,'dbInstrumentId',cmd.draft::jsonb->'dbInstrumentId','dbRuleId',i.rule_id,
+  'command',cmd.command::jsonb,'commandHash',encode(cmd."commandHash",'hex'),
+  'admissionSequence',c.revision::text,'admittedAt',i.created_ms,'expiresAt',c.expires_ms));
+ RETURN jsonb_build_object('kind','PAPER_EXECUTION_ATTEMPT','version','paper-pristine-attempt-v1','request',term,
+  'requestHash',encode(sha256(convert_to(ctp_admission.canonical(term),'UTF8')),'hex'),'revision','1','phase','PREPARED',
+  'startedAt',NULL,'lastEvent',jsonb_build_object('id',attempt,'kind','PREPARE','at',prepared));
+END $$;
+
+CREATE FUNCTION ctp_paper.postexecution_preparation_journal_call(p jsonb,read_only boolean) RETURNS jsonb
+ LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE origin jsonb:=p->'source'; binding jsonb:=origin #> '{admission,binding}';
+ t uuid; k text:=p->>'preparationKey'; sem jsonb; facts jsonb; proof jsonb; state jsonb;
+ j ctp_paper.postexecution_preparation_journal%ROWTYPE; s ctp_paper.postexecution_commitment%ROWTYPE;
+ x ctp_paper.execution_commit%ROWTYPE; i ctp_paper.admission_issuance%ROWTYPE;
+ c ctp_paper.current_risk_certificate%ROWTYPE; cmd ctp_execution.command%ROWTYPE; attempt uuid; now_ms bigint;
+BEGIN
+ IF ctp_paper.valid_admission_runtime() IS NOT TRUE THEN RAISE EXCEPTION 'PAPER_ADMISSION_ROLE_UNSAFE'; END IF;
+ IF NOT coalesce(ctp_market.snapshot_keys(p,ARRAY['kind','key','preparationKey','source','target']),false)
+  OR p->>'kind' IS DISTINCT FROM (CASE WHEN read_only THEN 'PAPER_POSTEXECUTION_PREPARED_READ' ELSE 'PAPER_POSTEXECUTION_PREPARE' END)
+  OR octet_length(p::text)>24576 OR jsonb_typeof(p->'key') IS DISTINCT FROM 'string'
+  OR jsonb_typeof(p->'preparationKey') IS DISTINCT FROM 'string' OR k !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+  OR p->>'key' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+  OR NOT coalesce(ctp_market.snapshot_keys(origin,ARRAY['kind','executionKey','preparationKey','startKey','admission','authorization']),false)
+  OR origin->>'kind' IS DISTINCT FROM 'PAPER_CURRENT_RISK_CERTIFY'
+  OR NOT coalesce(ctp_market.snapshot_keys(p->'target',ARRAY['orderId','intentId','commandHash']),false)
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_INPUT'; END IF;
+ t:=ctp_paper.execution_start_auth((origin-'executionKey')||jsonb_build_object('kind','PAPER_EXECUTION_START'));
+ PERFORM ctp_paper.admission_lock((p->'target')||jsonb_build_object('binding',binding,'operation','PLACE'));
+ sem:=(p-'kind')||jsonb_build_object('source',origin-'authorization');
+ SELECT * INTO j FROM ctp_paper.postexecution_preparation_journal WHERE tenant_id=t AND preparation_key=k;
+ IF j.attempt_id IS NOT NULL AND j.request IS DISTINCT FROM sem THEN RAISE EXCEPTION 'PAPER_ADMISSION_CONFLICT'; END IF;
+ IF j.attempt_id IS NULL AND (
+  EXISTS(SELECT 1 FROM ctp_paper.postexecution_preparation_journal WHERE tenant_id=t AND intent_id=(p #>> '{target,intentId}')::uuid)
+  OR EXISTS(SELECT 1 FROM ctp_paper.attempt_preparation WHERE tenant_id=t AND preparation_key=k)
+ ) THEN RAISE EXCEPTION 'PAPER_ADMISSION_CONFLICT'; END IF;
+ IF read_only AND j.attempt_id IS NULL THEN RETURN jsonb_build_object('kind','MISSING','key',k); END IF;
+
+ SELECT * INTO s FROM ctp_paper.postexecution_commitment WHERE tenant_id=t AND idempotency_key=p->>'key';
+ IF NOT FOUND THEN RAISE EXCEPTION 'PAPER_ADMISSION_MISSING'; END IF;
+ SELECT * INTO STRICT x FROM ctp_paper.execution_commit WHERE tenant_id=t AND execution_id=s.execution_id;
+ SELECT * INTO STRICT i FROM ctp_paper.admission_issuance WHERE tenant_id=t AND intent_id=s.intent_id;
+ SELECT * INTO STRICT c FROM ctp_paper.current_risk_certificate WHERE tenant_id=t AND id=s.certificate_id;
+ SELECT * INTO STRICT cmd FROM ctp_execution.command WHERE "tenantId"=t AND "intentId"=i.intent_id;
+ IF origin->>'executionKey' IS DISTINCT FROM x.execution_key OR x.request IS DISTINCT FROM origin-'kind'-'authorization'
+  OR x.account_id<>s.account_id OR s.account_id<>i.account_id OR c.execution_id<>s.execution_id
+  OR i.reservation_id<>s.reservation_id OR i.request IS DISTINCT FROM (p->'target')||jsonb_build_object('binding',binding,'operation','PLACE')
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_CONFLICT'; END IF;
+
+ IF j.attempt_id IS NOT NULL THEN
+  PERFORM 1 FROM public.exchange_account WHERE "tenantId"=t AND id=(binding->>'accountId')::uuid AND mode='PAPER'
+   AND status='ACTIVE' AND "permissionEpoch"=(origin #>> '{authorization,permissionEpoch}')::bigint FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'PAPER_ADMISSION_SCOPE'; END IF;
+  now_ms:=(j.state #>> '{request,preparedAt}')::bigint;
+  IF j.intent_id<>i.intent_id OR j.reservation_id<>i.reservation_id
+   OR j.record_hash IS DISTINCT FROM sha256(convert_to(jsonb_build_object('request',j.request,'state',j.state,'proof',j.proof)::text,'UTF8'))
+   OR j.state IS DISTINCT FROM ctp_paper.postexecution_prepared_state(i,c,cmd,j.attempt_id,now_ms)
+   OR j.proof->>'reservationId' IS DISTINCT FROM i.reservation_id::text
+   OR (now_ms>=(j.proof->>'capturedAt')::bigint AND now_ms<(j.proof->>'validUntil')::bigint) IS NOT TRUE
+  THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE'; END IF;
+  RETURN jsonb_build_object('kind','REPLAYED','key',k,'attempt',j.state,'proof',j.proof);
+ END IF;
+
+ facts:=ctp_paper.postexecution_preparation_facts((p-'preparationKey')||jsonb_build_object('kind','PAPER_POSTEXECUTION_PREPARATION_FACTS_READ'));
+ proof:=ctp_paper.postexecution_preparation_proof(facts);
+ now_ms:=floor(extract(epoch FROM clock_timestamp())*1000)::bigint;
+ IF now_ms>=(proof->>'validUntil')::bigint THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ attempt:=gen_random_uuid();
+ state:=ctp_paper.postexecution_prepared_state(i,c,cmd,attempt,now_ms);
+ INSERT INTO ctp_paper.postexecution_preparation_journal VALUES(t,k,i.intent_id,i.reservation_id,attempt,sem,state,proof,
+  sha256(convert_to(jsonb_build_object('request',sem,'state',state,'proof',proof)::text,'UTF8')));
+ IF floor(extract(epoch FROM clock_timestamp())*1000)::bigint>=(proof->>'validUntil')::bigint
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
+ RETURN jsonb_build_object('kind','WRITTEN','key',k,'attempt',state,'proof',proof,'facts',facts);
+EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR numeric_value_out_of_range
+ THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
+END $$;
+
+CREATE OR REPLACE FUNCTION ctp_paper.evaluate_and_reserve(p jsonb) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$ BEGIN
+ IF p->>'kind'='PAPER_POSTEXECUTION_PREPARE' THEN RETURN ctp_paper.postexecution_preparation_journal_call(p,false); END IF;
+ IF p->>'kind'='PAPER_POSTEXECUTION_RESERVE' THEN RETURN ctp_paper.postexecution_reserve(p,false); END IF;
+ RETURN ctp_paper.evaluate_and_reserve_before_postexecution(p);
+END $$;
+
 CREATE OR REPLACE FUNCTION ctp_paper.reconcile_admission(p jsonb) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$ BEGIN
  IF p->>'kind'='PAPER_POSTEXECUTION_PREPARATION_FACTS_READ' THEN RETURN ctp_paper.postexecution_preparation_facts(p); END IF;
+ IF p->>'kind'='PAPER_POSTEXECUTION_PREPARATION_CHECK' THEN RETURN ctp_paper.postexecution_preparation_check(p); END IF;
+ IF p->>'kind'='PAPER_POSTEXECUTION_PREPARED_READ' THEN RETURN ctp_paper.postexecution_preparation_journal_call(p,true); END IF;
  IF p->>'kind'='PAPER_POSTEXECUTION_BASIS_READ' THEN RETURN ctp_paper.postexecution_basis(p); END IF;
  IF p->>'kind'='PAPER_POSTEXECUTION_READ' THEN RETURN ctp_paper.postexecution_reserve(p,true); END IF;
  RETURN ctp_paper.reconcile_admission_before_postexecution(p);
@@ -312,5 +517,9 @@ END $$;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_facts(jsonb) FROM PUBLIC,ctp_paper_risk_admission;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_loss(jsonb,jsonb,jsonb,jsonb,bigint,integer) FROM PUBLIC,ctp_paper_risk_admission;
 REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_inventory(jsonb,jsonb,bigint) FROM PUBLIC,ctp_paper_risk_admission;
+REVOKE ALL ON FUNCTION ctp_paper.postexecution_preparation_check(jsonb),ctp_paper.postexecution_preparation_proof(jsonb)
+ FROM PUBLIC,ctp_paper_risk_admission;
+REVOKE ALL ON FUNCTION ctp_paper.postexecution_prepared_state(ctp_paper.admission_issuance,ctp_paper.current_risk_certificate,ctp_execution.command,uuid,bigint),
+ ctp_paper.postexecution_preparation_journal_call(jsonb,boolean) FROM PUBLIC,ctp_paper_risk_admission;
 
 COMMIT;
