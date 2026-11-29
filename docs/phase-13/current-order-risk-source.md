@@ -253,7 +253,7 @@ uncertain COMMIT returns no result.
 
 ## Durable successor PREPARED
 
-The opt-in PostgreSQL writer repeats the current capture under the same locks.
+The PostgreSQL writer repeats the current capture under the same locks.
 It runs fixed database Risk arithmetic over current rules, market, loss,
 health and both policy heads. It verifies that the recomputed debit and notional
 match the original issuance and that the cash after the debit matches the
@@ -274,8 +274,11 @@ The explicit read by the same key can recover a durable result after reconnect.
 
 The journal and its helpers are private to the migration owner. The existing
 pristine START and STOP handlers do not read this journal. PREPARED records no
-START event, transport permit, cash or Portfolio update. Installation through a
-new migration, independent CI and the successor handoff remain pending.
+START event, transport permit, cash or Portfolio update. [Additive migration
+74](../../packages/database/prisma/migrations/202611290001_paper_postexecution_prepared/migration.sql)
+installs the journal and helpers through the two existing RPCs. Existing
+reservations gain no PREPARED history during deployment. The independent CI
+and successor handoff remain pending.
 
 ## Acceptance boundary
 

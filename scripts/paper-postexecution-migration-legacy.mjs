@@ -8,13 +8,14 @@ const basisReview = JSON.parse(
     'utf8',
   ),
 );
+const preparedReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-prepared-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
 
-export function beforePostexecutionBasisMigration(
-  file,
-  text,
-  code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
-) {
-  const review = basisReview[file];
+function restore(review, text, code) {
   if (!review) return text;
   const hash = (s) => createHash('sha256').update(s).digest('hex');
   const original = hash(text);
@@ -26,6 +27,14 @@ export function beforePostexecutionBasisMigration(
   }
   if (hash(text) !== review.predecessor) throw Error(code);
   return text;
+}
+
+export function beforePostexecutionBasisMigration(
+  file,
+  text,
+  code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
+) {
+  return restore(basisReview[file], restore(preparedReview[file], text, code), code);
 }
 
 export const postexecutionMigrationReview = {

@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import native from './vitest.database.config.js';
 
-// Diagnostic for a disposable migration-73 cluster with the candidate SQL loaded by its owner.
+// Uses a disposable database with migration 74 already deployed by Prisma.
 export default defineConfig({
   ...native,
   test: {

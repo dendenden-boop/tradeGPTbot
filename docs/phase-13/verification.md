@@ -1,5 +1,35 @@
 # PHASE 13 verification
 
+## Migration 74 for the successor PREPARED journal — 29 November 2026
+
+The new migration contracts reproduced the missing deployment on the
+73-migration chain. They now pin the ordered 1–73 fingerprint and check that
+the migration adds one private journal and keeps each existing RPC route.
+The native harness requires all 74 migrations and rejects a secondary at 73
+before cloning any actor. The prior case counts and deadlines are retained.
+
+Prisma deployed 73 to a disposable Windows PostgreSQL 17.11 cluster with
+`fsync=on` and a `NOSUPERUSER NOBYPASSRLS` migration owner. The native fixture
+then committed a real PAPER execution and a real successor reservation. Deploy
+73→74 and a second deploy preserved the old table rows, function identities,
+owners, grants and other function bodies. The new journal started empty and
+remained private with forced RLS. Compiled reopen recovered the same reserved
+basis and found no inferred PREPARED attempt.
+
+All 15 selected successor scenarios passed on the upgraded database. Compiled
+readback returned the exact PREPARED descriptor after an actual PostgreSQL
+restart. A fresh database deployed all 74 migrations and had empty journals.
+Prisma schema validation and the Paper Engine build passed. The reports and
+server log were saved before removing the stopped PASS cluster. Server log
+SHA-256 `8ec8515f01bca4cf29f0c7a844358e5392c71e5274d342a3601be6d914acf381`.
+
+The complete Windows unit and HTTP runs passed all 6,780 and 41 tests,
+respectively. Repository formatting, documentation, lint and root type
+checking passed.
+
+Independent CI and the successor handoff are pending. PHASE 13 stays
+IN_PROGRESS.
+
 ## Atomic PREPARED for the reserved PAPER successor — 29 November 2026
 
 The unit RED distinguished the old facts-only call from the new proof RPC.
@@ -162,7 +192,7 @@ epoch. Populated upgrade, redeploy, compiled historical reopen and empty reset
 also passed. The successful reports and checksum-verified log were kept before
 removing the scratch cluster.
 
-The [diagnostic SQL](../../packages/database/test/fixtures/paper-postexecution-preparation-facts.sql)
+The [diagnostic SQL, now packaged as migration 74](../../packages/database/prisma/migrations/202611290001_paper_postexecution_prepared/migration.sql)
 is tested by `vitest.postexecution-prerequisites.config.ts` after a disposable
 database has all 73 migrations and the diagnostic SQL. No migration is added.
 Fresh market and UTC loss evidence, PREPARED persistence and independent CI

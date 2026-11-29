@@ -17,7 +17,7 @@ import { registryCommitProxy } from './registry-commit-proxy.js';
 
 beforeAll(async () => {
   const { rows } = await startFixtureSql(`SELECT EXISTS (
-    SELECT 1 FROM _prisma_migrations WHERE migration_name='202611250001_paper_postexecution_preparation_basis'
+    SELECT 1 FROM _prisma_migrations WHERE migration_name='202611290001_paper_postexecution_prepared'
       AND finished_at IS NOT NULL AND rolled_back_at IS NULL
   ) AS deployed,
     has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_preparation_facts(jsonb)','EXECUTE') AS helper_access,

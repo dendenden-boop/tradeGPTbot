@@ -1,5 +1,9 @@
 BEGIN;
 
+-- Add a private PREPARED journal for one previously reserved PAPER successor.
+-- No preparation is inferred for existing orders. The two existing RPCs
+-- retain their owners, grants and prior routing. No START or monetary write.
+
 -- Extend only the sealed checkpoint for this reservation. New marks are folded
 -- in memory under the caller's existing tenant and market locks.
 CREATE FUNCTION ctp_paper.postexecution_preparation_loss(p jsonb,basis jsonb,k jsonb,m jsonb,ts bigint,age integer)
@@ -163,8 +167,7 @@ EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR 
  THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
 END $$;
 
--- Diagnostic only over deployed migration 73. This read gathers the durable
--- prerequisites without extending the historical deadline or recording PREPARED.
+-- Read the durable prerequisites without extending the historical deadline.
 CREATE FUNCTION ctp_paper.postexecution_preparation_facts(p jsonb) RETURNS jsonb
  LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
 DECLARE origin jsonb:=p->'source'; binding jsonb:=origin #> '{admission,binding}';
