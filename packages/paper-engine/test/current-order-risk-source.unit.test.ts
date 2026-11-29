@@ -6,7 +6,10 @@ import * as server from '../src/risk.js';
 import * as pure from '../src/index.js';
 import { currentOrderRiskFixture } from './current-order-risk-fixtures.js';
 import { projectPaperCurrentLoss } from '../src/current-loss-domain.js';
-import { preparePaperExecutionAttempt } from '../src/execution-attempt.js';
+import {
+  preparePaperExecutionAttempt,
+  reducePaperExecutionAttempt,
+} from '../src/execution-attempt.js';
 import { decodePaperCurrentRiskContents } from '../src/postgres-current-risk.js';
 import { createPostgresPaperPostexecutionReservation } from '../src/postgres-postexecution-reservation.js';
 import {
@@ -546,6 +549,46 @@ it('reads current preparation prerequisites with the historical basis in one tra
     await expect(port.readReservedSuccessorPreparation(journalInput, io())).resolves.toEqual(
       attempt,
     );
+    vi.mocked(Date.now).mockReturnValue(capturedAt);
+    const startInput = { ...journalInput, startKey: 'successor-unit-start' };
+    const event = { id: randomUUID(), kind: 'START', expectedRevision: '1', at: capturedAt };
+    const state = reducePaperExecutionAttempt({ state: attempt, event }).state;
+    const started = {
+      kind: 'STARTED',
+      key: startInput.startKey,
+      prepared: fake.payload,
+      state,
+      proof: proofPacket,
+      facts: fresh,
+    };
+    fake.payload = started;
+    await expect(port.startReservedSuccessor(startInput, io())).resolves.toEqual(state);
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    fake.payload = {
+      ...started,
+      proof: { ...proofPacket, debit: { ...proofPacket.debit, holdId: randomUUID() } },
+    };
+    await expect(port.startReservedSuccessor(startInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = {
+      ...started,
+      state: { ...state, lastEvent: { ...event, at: proofPacket.validUntil } },
+    };
+    await expect(port.startReservedSuccessor(startInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = {
+      kind: 'REPLAYED',
+      key: started.key,
+      proof: started.proof,
+      prepared: started.prepared,
+      state,
+    };
+    vi.mocked(Date.now).mockReturnValue(original.expiresAt + 1);
+    await expect(port.readReservedSuccessorStart(startInput, io())).resolves.toEqual(state);
     vi.mocked(Date.now).mockReturnValue(capturedAt);
     fake.payload = {
       facts: { ...fresh, inventory: { ...fresh.inventory, accounts: [] } },

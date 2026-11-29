@@ -277,8 +277,27 @@ pristine START and STOP handlers do not read this journal. PREPARED records no
 START event, transport permit, cash or Portfolio update. [Additive migration
 74](../../packages/database/prisma/migrations/202611290001_paper_postexecution_prepared/migration.sql)
 installs the journal and helpers through the two existing RPCs. Existing
-reservations gain no PREPARED history during deployment. The independent CI
-and successor handoff remain pending.
+reservations gain no PREPARED history during deployment.
+
+## Successor START diagnostic
+
+The owner-installed diagnostic over migration 74 records an immutable
+`PREPARED` → `STARTED` transition in a separate journal. It takes the
+reservation, preparation and START keys with the original order selector. It
+locks the same tenant and source data as preparation and reauthenticates the
+exact durable attempt. A new START recaptures market, policy, runtime, book and
+UTC loss evidence and repeats Risk against the retained reservation in the same
+transaction. The START clock must fall inside the original admission window and
+both the PREPARED and current proof deadlines. The command, book and debit must
+match the original attempt. The port independently verifies the current proof
+and derives the same revision-2 state before COMMIT.
+
+One permanent key can START the attempt. Exact replay and explicit read recover
+the original event and server clock even after rule retirement or expiry.
+Current ownership and authorization are required for either operation. A lost
+COMMIT returns uncertainty and requires explicit reconciliation. The START
+history carries no dispatch permit. Successor execution and negative terminal
+transitions remain separate work, and independent CI is pending.
 
 ## Acceptance boundary
 

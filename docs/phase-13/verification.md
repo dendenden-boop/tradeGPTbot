@@ -1,5 +1,34 @@
 # PHASE 13 verification
 
+## Successor START diagnostic — 29 November 2026
+
+The native RED created a real successor reservation and `PREPARED` attempt
+through migration 74. The restricted database role then received
+`PAPER_ADMISSION_INPUT` for the missing START route.
+
+The new diagnostic journals one immutable START event for the exact prepared
+attempt. Fixed PostgreSQL Risk and the TypeScript reducer check the same
+current evidence before COMMIT. The event stays inside both proof deadlines
+and the original admission. Historical replay still requires current scope
+and epochs.
+
+All five targeted PostgreSQL 17.11 cases passed with `fsync=on` and a
+`NOSUPERUSER NOBYPASSRLS` migration owner. The cases covered exact concurrent
+replay, a missing PREPARED attempt, policy tightening through the restricted
+role, conflicting selectors, uncertain COMMIT, rule retirement and epoch
+revocation. The original hold and financial counts stayed equal. Compiled
+readback recovered the same state after an actual database restart. Clean
+redeployment preserved all 74 migrations and required the diagnostic SQL for
+the START journal. The successful scratch cluster was removed after saving
+the evidence. Server log SHA-256
+`6c28a084b73ff96e30c2a7d984b893b8a393f5603758331895f7523344ea110f`.
+
+The complete Windows runs passed 6,780 unit and 41 HTTP tests. Formatting,
+documentation, lint, root type checking and the Paper Engine build passed.
+
+PHASE 13 stays IN_PROGRESS. START migration packaging, successor execution,
+negative terminal transitions and independent CI remain pending.
+
 ## Migration 74 for the successor PREPARED journal — 29 November 2026
 
 The new migration contracts reproduced the missing deployment on the
