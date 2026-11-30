@@ -1,5 +1,53 @@
 # PHASE 13 verification
 
+## Atomic successor UNKNOWN collateral diagnostic — 30 November 2026
+
+Starting HEAD `b8cf93177d56c5f28d2f90109a466aabe09e901e`. The previous
+diagnostic on migrations 1–76 committed an AFTER_START UNKNOWN journal row.
+The tests-first reproduction found no private reservation revision 2 and a
+hold watermark that still reported RESERVED. The retained RED report verified
+both mismatches on PostgreSQL 17.11 with `fsync=on`.
+
+The candidate appends the private revision-2 reservation state and changes
+the full hold to UNKNOWN in the transaction that records the attempt event.
+The corresponding Portfolio evidence, outbox and next sealed book head share
+its cause and timestamp. The existing common PAPER reservation envelope and
+debit amount are preserved. Existing immutable execution/economics checks
+still authenticate the previous head. A separate proof authenticates the
+UNKNOWN successor head. Historical basis reads recover the pre-UNKNOWN
+watermark from the original verified reservation event.
+
+The first candidate run exposed an ambiguous PL/pgSQL variable name, which
+was corrected. A later run hit the original per-case test deadline, an expired
+fixture START, and the role guard for a test-only fault trigger. Historical
+replay checks now have their own scenario, the fixture establishes its SQL
+authority before preparing the order, and the fault trigger grants no runtime
+or PUBLIC access. The original deadlines and role checks are retained.
+
+All eight selected PostgreSQL cases passed through the restricted actor.
+They include the deterministic Portfolio reducer comparison, exact historical
+reads, fresh preparation rejection, pristine-route isolation, concurrent keys,
+lost START and UNKNOWN COMMIT replies and current epoch enforcement. A
+tenant-scoped outbox failure raised after the earlier writes and rolled back
+the complete transaction. The unchanged book, head, watermark, reservation
+events, journal, cause, evidence and outbox were read back before a subsequent
+explicit successful attempt. PostgreSQL stop/start recovered the exact UNKNOWN
+and revalidated its coupled collateral state.
+All five migration-76 START/NOT_SENT regression cases passed with the candidate
+installed. The successful scratch cluster was removed after retaining the
+JSON and server logs. Server log SHA-256
+`5e02bef835f4d809728b94a7054bafad885f2f0109a1c7965e0691709718a47d`.
+The RED report and unsuccessful scratch runs were retained.
+
+Local Windows regression passed all 6,786 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+This candidate is opt-in SQL over migration 76. Migration packaging,
+ambiguous START without a durable record, successor financial execution and
+independent GitHub CI remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14,
+financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled.
+
 ## Successor AFTER_START UNKNOWN diagnostic — 30 November 2026
 
 Starting HEAD `ef31b4812c47f8387b948136c7e46c7f5a5c2f5e`. On PostgreSQL 17.11

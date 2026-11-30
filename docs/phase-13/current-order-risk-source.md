@@ -334,13 +334,20 @@ A lost START COMMIT reply calls for an exact START read. If it is missing,
 the UNKNOWN route returns no outcome and the reservation remains held. A lost
 UNKNOWN COMMIT reply calls for an explicit UNKNOWN read with the same key.
 
-This diagnostic writes one attempt-history row. Risk and Portfolio retain
-the entire reservation, debit and hold at their previous revisions. The
-pristine reservation UNKNOWN route remains unavailable to this successor.
-Migration packaging, the successor's coupled reservation/Portfolio UNKNOWN
-transition, ambiguous START without a durable record, and financial execution
-remain pending. Any future execution writer must consult the current journal
-state. A historical START replay has no permit.
+The diagnostic couples the attempt event with private reservation revision 2,
+the full UNKNOWN hold, the Portfolio evidence and outbox, and the next sealed
+book revision in one transaction. The common PAPER reservation row retains
+its original ACTIVE envelope and immutable debit. The private journal holds
+the operative UNKNOWN status, and the hold watermark fences the funds at the
+same event timestamp. The change creates no monetary posting or release.
+
+Historical reserve, preparation and START reads recover their original state.
+Historical preparation basis derives the old watermark from the verified
+reservation event. Fresh preparation rejects the newer UNKNOWN book head.
+The pristine reservation UNKNOWN route remains isolated from this cause.
+Migration packaging, ambiguous START without a durable record, financial
+execution and independent CI remain pending. Any future execution writer must
+consult the current journal state. A historical START replay has no permit.
 
 ## Acceptance boundary
 

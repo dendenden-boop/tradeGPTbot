@@ -39,10 +39,12 @@ after an uncertain stop COMMIT. Migration 76 must preserve populated PREPARED
 and START journals and retain the existing ownership and role grants.
 
 The [successor AFTER_START UNKNOWN diagnostic](current-order-risk-source.md#successor-unknown-after-a-durable-start)
-requires an authenticated durable START. It preserves the full reservation
-and hold and recovers the exact outcome after an uncertain UNKNOWN COMMIT.
-Deployment packaging, a coupled reservation/Portfolio UNKNOWN transition,
-ambiguity without a durable START, execution and independent CI remain required.
+requires an authenticated durable START. The attempt, effective private
+reservation state, Portfolio hold and book head must advance together and
+retain the full debit. Exact replay recovers the same committed outcome and
+historical reserve/PREPARED/START reads keep their original results. Deployment
+packaging, ambiguity without a durable START, execution and independent CI
+remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

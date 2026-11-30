@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eventSchema, reducePortfolio, restorePortfolio } from '@ctp/portfolio';
 import { expect, it } from 'vitest';
 import { openPaperAdmissionDatabase } from '../../../paper-engine/src/admission-database.js';
 import { reducePaperExecutionAttempt } from '../../../paper-engine/src/execution-attempt.js';
@@ -69,20 +70,20 @@ async function prepare() {
 async function fixture(
   run: (f: Awaited<ReturnType<typeof prepare>> & { database: Database }) => Promise<void>,
 ) {
-  const prepared = await prepare();
+  const database = await openPaperAdmissionDatabase(options());
   try {
-    const database = await openPaperAdmissionDatabase(options());
+    const prepared = await prepare();
     try {
       await run({ ...prepared, database });
     } finally {
-      await database.close();
+      await prepared.port.close();
     }
   } finally {
-    await prepared.port.close();
+    await database.close();
   }
 }
 
-it('phase13 successor AFTER_START records exact UNKNOWN with no collateral or monetary changes', () =>
+it('phase13 successor AFTER_START atomically records UNKNOWN while retaining all collateral', () =>
   fixture(async ({ database, tenantId, port, start, unknown, stop, reservation }) => {
     const started = await port.startReservedSuccessor(start, startIo());
     const before = await startFixtureEffects(tenantId);
@@ -99,7 +100,7 @@ it('phase13 successor AFTER_START records exact UNKNOWN with no collateral or mo
         lastEvent: { kind: 'UNKNOWN', expectedRevision: '2', reason: 'AFTER_START' },
       },
     });
-    const state = recorded.state as { lastEvent: unknown };
+    const state = recorded.state as { lastEvent: { id: string } };
     expect(reducePaperExecutionAttempt({ state: started, event: state.lastEvent }).state).toEqual(
       state,
     );
@@ -120,7 +121,10 @@ it('phase13 successor AFTER_START records exact UNKNOWN with no collateral or mo
       `SELECT
       (SELECT count(*)::int FROM ctp_paper.postexecution_unknown_journal WHERE tenant_id=$1 AND reservation_id=$2) quarantined,
       (SELECT status='ACTIVE' AND "consumedAmount"=0 AND "releasedAt" IS NULL FROM public.risk_reservation WHERE "tenantId"=$1 AND id=$2) retained,
-      (SELECT NOT released AND NOT unknown FROM ctp_portfolio.hold_watermark WHERE "tenantId"=$1 AND "holdId"=$3) held,
+      (SELECT NOT released AND unknown FROM ctp_portfolio.hold_watermark WHERE "tenantId"=$1 AND "holdId"=$3) held,
+      (SELECT count(*)::int FROM ctp_paper.reservation_state_event r
+       JOIN ctp_paper.postexecution_unknown_journal j ON j.tenant_id=r.tenant_id AND j.event_id=r.event_id
+       WHERE r.tenant_id=$1 AND r.reservation_id=$2 AND r.revision=2 AND r.status='UNKNOWN' AND r.observed_ms=j.observed_ms) unknown_revision,
       (SELECT count(*)::int FROM public.submission_attempt WHERE "tenantId"=$1 AND "orderId"=$4) native,
       has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_unknown_journal','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') table_access,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_unknown_call(jsonb,boolean)','EXECUTE') helper_access`,
@@ -131,11 +135,76 @@ it('phase13 successor AFTER_START records exact UNKNOWN with no collateral or mo
         quarantined: 1,
         retained: true,
         held: true,
+        unknown_revision: 1,
         native: 0,
         table_access: false,
         helper_access: false,
       },
     ]);
+    const effects = await startFixtureSql<{
+      event: unknown;
+      before: unknown;
+      after: unknown;
+      previous_time: string;
+      fingerprint: string;
+      outbox: number;
+    }>(
+      `SELECT v.payload::jsonb AS event, previous.state_text::jsonb AS before, b.state::jsonb AS after,
+       s.applied_ms::text AS previous_time,
+       encode(sha256(convert_to(ctp_admission.canonical(jsonb_build_object('type','COMMITMENT','hold',v.payload::jsonb->'hold'||'{"status":"RESERVED"}'::jsonb)), 'UTF8')), 'hex') AS fingerprint,
+       (SELECT count(*)::int FROM ctp_portfolio.outbox q WHERE q."tenantId"=$1 AND q.book=u.book_id AND q."eventId"=j.event_id::text AND q.revision=head.revision AND q.type='COMMITMENT') AS outbox
+       FROM ctp_paper.postexecution_unknown_journal j
+       JOIN ctp_paper.admission_unknown_event u ON u.tenant_id=j.tenant_id AND u.event_id=j.event_id
+       JOIN ctp_paper.postexecution_commitment s ON s.tenant_id=j.tenant_id AND s.reservation_id=j.reservation_id
+       JOIN ctp_paper.admission_book_event previous ON previous.tenant_id=s.tenant_id AND previous.book_id=s.book_id AND previous.revision=s.revision
+       JOIN ctp_paper.admission_book_head head ON head.tenant_id=s.tenant_id AND head.book_id=s.book_id AND head.revision=previous.revision+1 AND head.state_hash=u.book_hash
+       JOIN ctp_portfolio.book b ON b."tenantId"=s.tenant_id AND b.id=s.book_id AND b.revision=head.revision AND b.state_hash=head.state_hash
+       JOIN ctp_portfolio.evidence v ON v."tenantId"=s.tenant_id AND v.book=s.book_id AND v.id=j.event_id::text AND v.ledger IS NULL
+       WHERE j.tenant_id=$1 AND j.reservation_id=$2`,
+      [tenantId, reservation.reservationId],
+    );
+    expect(effects.rows).toHaveLength(1);
+    const book = effects.rows[0]!;
+    expect(book.outbox).toBe(1);
+    expect(
+      reducePortfolio(restorePortfolio(book.before), eventSchema.parse(book.event), {
+        now: () => Date.now(),
+        holdWatermark: {
+          timestamp: Number(book.previous_time),
+          fingerprint: book.fingerprint,
+          released: false,
+          unknown: false,
+        },
+      }).state,
+    ).toEqual(book.after);
+  }));
+
+it('phase13 successor AFTER_START preserves historical reserve and fences new preparation', () =>
+  fixture(async ({ database, tenantId, port, start, unknown, reservation }) => {
+    await port.startReservedSuccessor(start, startIo());
+    const { key, source, target } = unknown;
+    const selector = { key, source, target };
+    const historical = await port.readPreparationBasis(selector, startIo());
+    const recorded = await unknownCall(database, tenantId, unknown);
+    const state = recorded.state as { lastEvent: { id: string } };
+    expect(await port.read(selector, startIo())).toEqual(reservation);
+    expect(await port.readPreparationBasis(selector, startIo())).toEqual(historical);
+    await expect(port.checkPreparationRisk(selector, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    await expect(
+      database.transaction(tenantId, startIo(), (sql) =>
+        sql.query('SELECT ctp_paper.reconcile_admission($1::jsonb) AS result', [
+          JSON.stringify({
+            kind: 'PAPER_RESERVATION_UNKNOWN',
+            admission: { ...target, operation: 'PLACE', binding: source.admission.binding },
+            reservationId: reservation.reservationId,
+            eventId: state.lastEvent.id,
+            expectedRevision: '1',
+          }),
+        ]),
+      ),
+    ).rejects.toThrow('PAPER_ADMISSION_CONFLICT');
   }));
 
 it('phase13 successor AFTER_START requires an exact durable START and rejects NOT_SENT', () =>
@@ -283,4 +352,51 @@ it('phase13 successor AFTER_START cannot use the pristine reservation UNKNOWN pa
       ),
     ).rejects.toThrow(/PAPER_ADMISSION_(EVIDENCE|CONFLICT|UNSUPPORTED)/u);
     expect(await startFixtureEffects(tenantId)).toEqual(before);
+  }));
+
+it('phase13 successor AFTER_START rolls back all effects when the Portfolio outbox rejects', () =>
+  fixture(async ({ database, tenantId, port, start, unknown, reservation }) => {
+    await port.startReservedSuccessor(start, startIo());
+    const snapshot = async () =>
+      (
+        await startFixtureSql(
+          `SELECT
+      (SELECT row_to_json(b) FROM ctp_portfolio.book b WHERE b."tenantId"=$1 AND b.id=$2) book,
+      (SELECT row_to_json(h) FROM ctp_paper.admission_book_head h WHERE h.tenant_id=$1 AND h.book_id=$2) head,
+      (SELECT row_to_json(w) FROM ctp_portfolio.hold_watermark w WHERE w."tenantId"=$1 AND w.book=$2 AND w."holdId"=$3) watermark,
+      (SELECT count(*)::int FROM ctp_paper.reservation_state_event r WHERE r.tenant_id=$1 AND r.reservation_id=$4) reservation_events,
+      (SELECT count(*)::int FROM ctp_paper.postexecution_unknown_journal j WHERE j.tenant_id=$1 AND j.reservation_id=$4) unknown_attempts,
+      (SELECT count(*)::int FROM ctp_paper.admission_unknown_event c WHERE c.tenant_id=$1 AND c.reservation_id=$4) unknown_causes,
+      (SELECT count(*)::int FROM ctp_portfolio.evidence v WHERE v."tenantId"=$1 AND v.book=$2) evidence,
+      (SELECT count(*)::int FROM ctp_portfolio.outbox v WHERE v."tenantId"=$1 AND v.book=$2) outbox`,
+          [tenantId, reservation.bookId, reservation.debits[0].holdId, reservation.reservationId],
+        )
+      ).rows;
+    const before = await snapshot();
+    expect(tenantId).toMatch(/^[0-9a-f-]{36}$/u);
+    await startFixtureSql(`CREATE FUNCTION ctp_paper.postexecution_unknown_fixture_abort() RETURNS trigger
+      LANGUAGE plpgsql SET search_path=pg_catalog AS $$ BEGIN
+        RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
+      END $$;
+      REVOKE ALL ON FUNCTION ctp_paper.postexecution_unknown_fixture_abort() FROM PUBLIC,ctp_paper_risk_admission;
+      CREATE TRIGGER postexecution_unknown_fixture_abort BEFORE INSERT ON ctp_portfolio.outbox
+      FOR EACH ROW WHEN (NEW."tenantId"='${tenantId}'::uuid)
+      EXECUTE FUNCTION ctp_paper.postexecution_unknown_fixture_abort();`);
+    try {
+      await expect(unknownCall(database, tenantId, unknown)).rejects.toThrow(
+        'PAPER_ADMISSION_EVIDENCE',
+      );
+      expect(await unknownCall(database, tenantId, unknown, true)).toEqual({
+        kind: 'MISSING',
+        key: unknown.unknownKey,
+      });
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await startFixtureSql(`DROP TRIGGER postexecution_unknown_fixture_abort ON ctp_portfolio.outbox;
+        DROP FUNCTION ctp_paper.postexecution_unknown_fixture_abort();`);
+    }
+    expect(await unknownCall(database, tenantId, unknown)).toMatchObject({
+      kind: 'UNKNOWN',
+      key: unknown.unknownKey,
+    });
   }));
