@@ -61,10 +61,24 @@ async function prepare(
   const selection = { ...selector, preparationKey: randomUUID() };
   const reservation = await port.reserve(selector, startIo());
   const prepared = await port.prepareReservedSuccessor(selection, startIo());
-  const stop = { ...selection, stopKey: randomUUID(), reason: 'CONTROL' };
+  const stop = { ...selection, stopKey: randomUUID(), reason: 'CONTROL' as const };
   const start = { ...selection, startKey: randomUUID() };
   return { database, port, tenantId, start, stop, prepared, reservation, f };
 }
+
+it('phase13 successor stop upgrade seed retains a genuine START on migration 75', () =>
+  fixture(async ({ port, start, prepared }) => {
+    const { rows } = await startFixtureSql(`SELECT
+      EXISTS (SELECT 1 FROM _prisma_migrations WHERE migration_name='202611290002_paper_postexecution_start'
+        AND finished_at IS NOT NULL AND rolled_back_at IS NULL) present,
+      to_regclass('ctp_paper.postexecution_not_sent_journal') IS NULL pre_stop`);
+    expect(rows).toEqual([{ present: true, pre_stop: true }]);
+    expect(await port.startReservedSuccessor(start, startIo())).toMatchObject({
+      phase: 'STARTED',
+      revision: '2',
+      request: prepared.request,
+    });
+  }));
 
 it('phase13 successor NOT_SENT records an exclusive pre-start barrier and preserves collateral', () =>
   fixture(async ({ database, tenantId, start, stop, port, prepared, reservation }) => {
@@ -96,6 +110,8 @@ it('phase13 successor NOT_SENT records an exclusive pre-start barrier and preser
     const replay = { ...recorded, kind: 'REPLAYED' };
     expect(await stopCall(database, tenantId, stop)).toEqual(replay);
     expect(await stopCall(database, tenantId, stop, true)).toEqual(replay);
+    expect(await port.stopReservedSuccessorBeforeStart(stop, startIo())).toEqual(state);
+    expect(await port.readReservedSuccessorStop(stop, startIo())).toEqual(state);
     await expect(stopCall(database, tenantId, { ...stop, reason: 'HEALTH' })).rejects.toThrow(
       'PAPER_ADMISSION_CONFLICT',
     );

@@ -589,6 +589,47 @@ it('reads current preparation prerequisites with the historical basis in one tra
     };
     vi.mocked(Date.now).mockReturnValue(original.expiresAt + 1);
     await expect(port.readReservedSuccessorStart(startInput, io())).resolves.toEqual(state);
+
+    const stopInput = {
+      ...journalInput,
+      stopKey: 'successor-unit-stop',
+      reason: 'DEADLINE' as const,
+    };
+    const stopEvent = {
+      ...event,
+      id: randomUUID(),
+      kind: 'NOT_SENT',
+      at: original.expiresAt,
+      reason: stopInput.reason,
+    };
+    const stopped = reducePaperExecutionAttempt({ state: attempt, event: stopEvent }).state;
+    const stopPacket = {
+      kind: 'NOT_SENT',
+      key: stopInput.stopKey,
+      prepared: started.prepared,
+      state: stopped,
+    };
+    fake.payload = stopPacket;
+    await expect(port.stopReservedSuccessorBeforeStart(stopInput, io())).resolves.toEqual(stopped);
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    await expect(port.readReservedSuccessorStop(stopInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.payload = { ...stopPacket, kind: 'REPLAYED' };
+    await expect(port.readReservedSuccessorStop(stopInput, io())).resolves.toEqual(stopped);
+    await expect(
+      port.readReservedSuccessorStop({ ...stopInput, reason: 'HEALTH' }, io()),
+    ).rejects.toThrow('PAPER_ADMISSION_EVIDENCE');
+    fake.payload = {
+      ...stopPacket,
+      kind: 'REPLAYED',
+      state: { ...stopped, startedAt: capturedAt },
+    };
+    await expect(port.readReservedSuccessorStop(stopInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
     vi.mocked(Date.now).mockReturnValue(capturedAt);
     fake.payload = {
       facts: { ...fresh, inventory: { ...fresh.inventory, accounts: [] } },

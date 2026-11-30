@@ -55,6 +55,7 @@ export async function verifySuccessorJournalStorage(db, journal, nonBypass) {
     [table],
   );
   assert.deepEqual(triggers, [
+    ...(journal.extraTriggers ?? []),
     {
       tgname: journal.triggerPrefix + '_immutable',
       tgtype: 27,
@@ -120,7 +121,13 @@ export async function verifySuccessorJournalUpgrade(db, before, journal) {
     }
     const lines = current.definition.split('\n');
     for (const route of routes[rpc]) assert.equal(lines.filter((line) => line === route).length, 1);
-    assert.equal(lines.filter((line) => !routes[rpc].includes(line)).join('\n'), fn.definition);
+    const replacements = journal.replacedRoutes?.[rpc] ?? {};
+    for (const line of Object.keys(replacements))
+      assert.equal(lines.filter((item) => item === line).length, 1);
+    const retained = lines
+      .filter((line) => !routes[rpc].includes(line))
+      .map((line) => replacements[line] ?? line);
+    assert.equal(retained.join('\n'), fn.definition);
   }
   await verifySuccessorJournalStorage(db, journal, true);
 }

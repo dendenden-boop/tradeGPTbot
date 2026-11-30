@@ -301,22 +301,23 @@ history carries no dispatch permit.
 
 ## Successor NOT_SENT before START
 
-The [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-not-sent.sql)
-installs an opt-in pre-start barrier over migration 75. It authenticates the
-exact durable PREPARED attempt and current ownership and authorization epochs
-before looking up the stop key. It records the server time, reason and
+Additive [migration 76](../../packages/database/prisma/migrations/202611300001_paper_postexecution_not_sent/migration.sql)
+installs the pre-start barrier and leaves existing PREPARED and START history
+intact. It authenticates the exact durable PREPARED attempt and current
+ownership and authorization epochs before looking up the stop key. It
+records the server time, reason and
 revision-2 NOT_SENT state without requiring fresh Risk or a live admission
-lease. The reason records why the caller elected to stop this attempt. It
-does not attest that an attempt reached an exchange.
+lease. The reason records why the caller elected to stop this attempt.
 
 START and NOT_SENT use the same GLOBAL → tenant → user lock sequence and
 reciprocal insert guards under READ COMMITTED. An existing START blocks a
 stop. An existing stop blocks START before current Risk can return a policy or
 expiry error. Exact replay retains the original stop event and conflicting
 keys or reasons fail closed. Uncertain COMMIT grants no result and requires
-an explicit authorized read. The reservation, debit and Portfolio hold are
-retained. Successor UNKNOWN, financial settlement, migration packaging and
-independent CI remain pending.
+an explicit authorized read. The private Paper port independently derives
+the stop state from the authenticated PREPARED record before COMMIT. The
+reservation, debit and Portfolio hold are retained. Successor UNKNOWN,
+financial settlement and independent CI remain pending.
 
 ## Acceptance boundary
 

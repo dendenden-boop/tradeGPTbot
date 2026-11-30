@@ -1,7 +1,7 @@
 BEGIN;
 
--- Opt-in diagnostic over migration 75. A stop prevents a future START and has
--- no withdrawal, release, transmission or other financial effect.
+-- A stop prevents a future START without withdrawing or releasing collateral.
+-- The new journal starts empty and cannot grant transmission authority.
 CREATE TABLE ctp_paper.postexecution_not_sent_journal (
  tenant_id uuid NOT NULL, stop_key text NOT NULL CHECK(stop_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
  attempt_id uuid NOT NULL, reservation_id uuid NOT NULL, event_id uuid NOT NULL CHECK(event_id<>attempt_id),

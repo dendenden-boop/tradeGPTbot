@@ -22,7 +22,11 @@ import { intersectRiskLimits, policyHeadSchema, riskEvaluationInputSchema } from
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
 import { projectPaperCurrentLoss } from './current-loss-domain.js';
-import { preparePaperExecutionAttempt, reducePaperExecutionAttempt } from './execution-attempt.js';
+import {
+  paperNotSentReasonSchema,
+  preparePaperExecutionAttempt,
+  reducePaperExecutionAttempt,
+} from './execution-attempt.js';
 import type { PaperFundingIo } from './funding-domain.js';
 import { preparePaperFrame, type PaperModel } from './model.js';
 import { evaluatePaperPreparationFacts } from './postexecution-preparation-facts.js';
@@ -168,6 +172,16 @@ const startEvent = z.strictObject({
   expectedRevision: z.literal('1'),
   at: timestampSchema,
 });
+const stopContent = { key, prepared: z.unknown(), state: z.unknown() };
+const stopReply = z.discriminatedUnion('kind', [
+  missing,
+  z.strictObject({ kind: z.literal('REPLAYED'), ...stopContent }),
+  z.strictObject({ kind: z.literal('NOT_SENT'), ...stopContent }),
+]);
+const stopEvent = startEvent.extend({
+  kind: z.literal('NOT_SENT'),
+  reason: paperNotSentReasonSchema,
+});
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -201,12 +215,20 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
 type PreparationRequest = Request & { readonly preparationKey: string };
 type StartRequest = PreparationRequest & { readonly startKey: string };
+type StopRequest = PreparationRequest & {
+  readonly stopKey: string;
+  readonly reason: z.infer<typeof paperNotSentReasonSchema>;
+};
 type Receipt = z.infer<typeof receiptSchema>;
 type Proof = Omit<z.infer<typeof written>, 'kind'>;
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const requestSchema = z.strictObject({ key, source: z.unknown(), target: z.unknown() });
 const journalRequestSchema = requestSchema.extend({ preparationKey: key });
 const startRequestSchema = journalRequestSchema.extend({ startKey: key });
+const stopRequestSchema = journalRequestSchema.extend({
+  stopKey: key,
+  reason: paperNotSentReasonSchema,
+});
 
 function fail(): never {
   throw Error('PAPER_ADMISSION_EVIDENCE');
@@ -761,6 +783,39 @@ function decodeStartedAttempt(
   return next;
 }
 
+function decodeStoppedAttempt(
+  raw: unknown,
+  request: PaperCurrentOrderRiskRequest,
+  selection: Pick<StopRequest, 'key' | 'preparationKey' | 'stopKey' | 'reason'>,
+  read: boolean,
+  now: number,
+) {
+  validatePaperCurrentRiskJson(raw);
+  const packet = stopReply.parse(raw);
+  if (packet.key !== selection.stopKey) fail();
+  if (packet.kind === 'MISSING') {
+    if (!read) fail();
+    return null;
+  }
+  if (read && packet.kind !== 'REPLAYED') fail();
+  const prepared = preparedReply.parse(packet.prepared);
+  if (prepared.kind !== 'REPLAYED') fail();
+  const original = decodePreparedAttempt(
+    prepared,
+    selection.key,
+    selection.preparationKey,
+    request,
+    true,
+    now,
+  );
+  if (!original) fail();
+  const event = z.object({ lastEvent: stopEvent }).parse(packet.state).lastEvent;
+  if (event.at > now || event.reason !== selection.reason) fail();
+  const next = reducePaperExecutionAttempt({ state: original.attempt, event }).state;
+  if (canonical(next) !== canonical(packet.state)) fail();
+  return next;
+}
+
 /** Private server port. The receipt carries no execution authority. */
 export async function createPostgresPaperPostexecutionReservation(options: unknown) {
   const database = await openPaperAdmissionDatabase(options);
@@ -922,6 +977,40 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     });
   }
 
+  async function stopJournal(raw: StopRequest, io: PaperFundingIo, read: boolean) {
+    try {
+      validatePaperCurrentRiskJson(raw);
+    } catch {
+      throw Error('PAPER_ADMISSION_INPUT');
+    }
+    const parsed = stopRequestSchema.safeParse(raw);
+    if (!parsed.success) throw Error('PAPER_ADMISSION_INPUT');
+    const { stopKey, reason, preparationKey, ...selector } = parsed.data;
+    const { key, request } = lookup(selector);
+    const selection = { key, preparationKey, stopKey, reason };
+    return database.transaction(request.source.admission.binding.tenantId, io, async (sql) => {
+      const rows = await sql.query<{ result: unknown }>(
+        read
+          ? 'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result'
+          : 'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result',
+        [
+          canonical({
+            kind: read ? 'PAPER_POSTEXECUTION_NOT_SENT_READ' : 'PAPER_POSTEXECUTION_NOT_SENT',
+            ...selection,
+            source: request.source,
+            target: request.target,
+          }),
+        ],
+      );
+      try {
+        if (rows.rows.length !== 1) fail();
+        return decodeStoppedAttempt(rows.rows[0]!.result, request, selection, read, Date.now());
+      } catch {
+        fail();
+      }
+    });
+  }
+
   return Object.freeze({
     async reserve(request: Request, io: PaperFundingIo): Promise<Readonly<Receipt>> {
       return (await operate(request, io, false)) ?? fail();
@@ -989,6 +1078,13 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     },
     readReservedSuccessorStart(raw: StartRequest, io: PaperFundingIo) {
       return startJournal(raw, io, true);
+    },
+    /** Records an exclusive stop for the prepared successor and retains its collateral. */
+    async stopReservedSuccessorBeforeStart(raw: StopRequest, io: PaperFundingIo) {
+      return (await stopJournal(raw, io, false)) ?? fail();
+    },
+    readReservedSuccessorStop(raw: StopRequest, io: PaperFundingIo) {
+      return stopJournal(raw, io, true);
     },
     close: database.close,
   });

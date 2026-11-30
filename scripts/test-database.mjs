@@ -18,6 +18,11 @@ import {
   verifyPaperPostexecutionStartStorage,
   verifyPaperPostexecutionStartUpgrade,
 } from './paper-postexecution-start-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStopUpgrade,
+  verifyPaperPostexecutionStopStorage,
+  verifyPaperPostexecutionStopUpgrade,
+} from './paper-postexecution-not-sent-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -263,6 +268,7 @@ const expectedMigrations = [
   '202611250001_paper_postexecution_preparation_basis',
   '202611290001_paper_postexecution_prepared',
   '202611290002_paper_postexecution_start',
+  '202611300001_paper_postexecution_not_sent',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -4942,6 +4948,47 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   );
   assert.equal(postexecutionStartCompiled.status, 'PASS');
 
+  const stopConfig = 'vitest.postexecution-not-sent.config.ts';
+  const runStopFixture = async (report, count, testName) => {
+    await run(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./vitest.mjs', import.meta.resolve('vitest/package.json'))),
+        'run',
+        '--config',
+        stopConfig,
+        '--outputFile.json=' + report,
+        ...(testName ? ['-t', testName] : []),
+      ],
+      { env: paperAdmissionEnvironment(databases[4]), secrets, echo: true, timeoutMs: 90000 },
+    );
+    const reportData = JSON.parse(await readFile(path.join(workspace, report), 'utf8'));
+    assert.equal(reportData.success, true);
+    assert.equal(reportData.numPassedTests, count);
+    assert.equal(reportData.numFailedTests, 0);
+    assert.equal(reportData.numPendingTests, 55 - count);
+  };
+  await runStopFixture(
+    'test-results/paper-postexecution-stop-pre76-tests.json',
+    1,
+    '^phase13 successor stop upgrade seed retains a genuine START on migration 75$',
+  );
+  const beforePostexecutionStop = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[75]),
+    path.join(paperMigrations, expectedMigrations[75]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStopUpgrade(paperUpgrade, beforePostexecutionStop);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStopUpgrade(paperUpgrade, beforePostexecutionStop);
+  const postexecutionStopCompiled = await verifyCompiledPaperPostexecutionStopUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  await runStopFixture('test-results/paper-postexecution-stop-tests.json', 5);
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -5034,6 +5081,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       paperPostexecutionCompiled: postexecutionCompiled,
       paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
       paperPostexecutionStartCompiled: postexecutionStartCompiled,
+      paperPostexecutionStopCompiled: postexecutionStopCompiled,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5505,7 +5553,8 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(admissionReset, false);
   await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
-  await verifyPaperPostexecutionStartStorage(admissionReset, false);
+  await verifyPaperPostexecutionStartStorage(admissionReset, false, true);
+  await verifyPaperPostexecutionStopStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5739,6 +5788,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionCompiled: postexecutionCompiled,
     paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
     paperPostexecutionStartCompiled: postexecutionStartCompiled,
+    paperPostexecutionStopCompiled: postexecutionStopCompiled,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5813,7 +5863,8 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(reset, false);
   await verifyPaperPostexecutionPreparedStorage(reset, false);
-  await verifyPaperPostexecutionStartStorage(reset, false);
+  await verifyPaperPostexecutionStartStorage(reset, false, true);
+  await verifyPaperPostexecutionStopStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET

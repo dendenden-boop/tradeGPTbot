@@ -21,8 +21,24 @@ const startJournal = {
   },
 };
 
-export const verifyPaperPostexecutionStartStorage = (db, nonBypass) =>
-  verifySuccessorJournalStorage(db, startJournal, nonBypass);
+export const verifyPaperPostexecutionStartStorage = (db, nonBypass, guarded = false) =>
+  verifySuccessorJournalStorage(
+    db,
+    guarded
+      ? {
+          ...startJournal,
+          extraTriggers: [
+            {
+              tgname: 'postexecution_start_excludes_not_sent',
+              tgtype: 7,
+              tgenabled: 'O',
+              routine: 'ctp_paper.guard_postexecution_start_or_stop()',
+            },
+          ],
+        }
+      : startJournal,
+    nonBypass,
+  );
 
 export const verifyPaperPostexecutionStartUpgrade = (db, before) =>
   verifySuccessorJournalUpgrade(db, before, startJournal);

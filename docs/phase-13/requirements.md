@@ -32,11 +32,12 @@ admission deadlines as upper bounds and retains the reservation across replay
 and uncertainty. Additive migration 75 installs the journal without adding
 history for existing attempts.
 
-The [successor NOT_SENT diagnostic](current-order-risk-source.md#successor-not_sent-before-start)
+The [successor NOT_SENT barrier](current-order-risk-source.md#successor-not_sent-before-start)
 must serialize with START for the exact PREPARED attempt, retain the entire
 reservation and Portfolio hold, and support explicit authorized reconciliation
-after an uncertain stop COMMIT. Deployment packaging, successor UNKNOWN,
-execution and independent CI remain required.
+after an uncertain stop COMMIT. Migration 76 must preserve populated PREPARED
+and START journals and retain the existing ownership and role grants.
+Successor UNKNOWN, execution and independent CI remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

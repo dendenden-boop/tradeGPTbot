@@ -20,6 +20,12 @@ const startReview = JSON.parse(
     'utf8',
   ),
 );
+const stopReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-not-sent-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function restore(review, text, code) {
   if (!review) return text;
@@ -40,7 +46,8 @@ export function beforePostexecutionBasisMigration(
   text,
   code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
 ) {
-  const prepared = restore(startReview[file], text, code);
+  const start = restore(stopReview[file], text, code);
+  const prepared = restore(startReview[file], start, code);
   const basis = restore(preparedReview[file], prepared, code);
   return restore(basisReview[file], basis, code);
 }

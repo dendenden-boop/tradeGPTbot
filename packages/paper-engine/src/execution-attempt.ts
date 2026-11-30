@@ -26,12 +26,20 @@ const prepareSchema = z.strictObject({
   }),
 });
 const eventBase = { id: uuid, expectedRevision: z.enum(['1', '2']), at: timestampSchema };
+export const paperNotSentReasonSchema = z.enum([
+  'CONTROL',
+  'DEADLINE',
+  'AUTHORIZATION',
+  'RULES',
+  'HEALTH',
+  'CANCELLED',
+]);
 const eventSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...eventBase, kind: z.literal('START') }),
   z.strictObject({
     ...eventBase,
     kind: z.literal('NOT_SENT'),
-    reason: z.enum(['CONTROL', 'DEADLINE', 'AUTHORIZATION', 'RULES', 'HEALTH', 'CANCELLED']),
+    reason: paperNotSentReasonSchema,
   }),
   z.strictObject({
     ...eventBase,

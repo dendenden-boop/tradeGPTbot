@@ -1,5 +1,44 @@
 # PHASE 13 verification
 
+## Migration 76 for successor NOT_SENT — 30 November 2026
+
+Starting HEAD `3050f9908de2905d4c17b7c588c09bb92c7fb256`. The two migration
+contracts failed because migration 76 was absent. The private-port contract
+also failed because it lacked the stop operation. The new tests pin the
+ordered migration 1–75 fingerprint and check that only the private stop
+journal is written. The client derives NOT_SENT through the attempt reducer
+before COMMIT and rejects a changed stop reason, a non-null START timestamp,
+or a fresh write response on the read route.
+
+Windows PostgreSQL 17.11 with `fsync=on` and a non-superuser, non-BYPASSRLS
+migration owner deployed 75 and committed a genuine successor START, preserving
+a separate genuine PREPARED attempt. The populated 75→76 upgrade and second
+deploy retained rows, function identities, owners, grants and prior routes
+apart from routing START through the new barrier check. The compiled private
+port recovered both historical predecessors. The new journal began empty with
+forced tenant RLS and no runtime table access.
+
+All five stop scenarios and five START regressions passed on the upgraded
+database. A physical PostgreSQL restart recovered the exact committed
+NOT_SENT through the compiled port. Clean deployment of all 76 migrations
+left the PREPARED, START and NOT_SENT journals empty. Prisma schema validation,
+the Paper Engine build and 182 targeted unit tests passed. The successful
+scratch cluster was removed after saving the reports and server log. Server
+log SHA-256 `dac6a1e26d53d5df58733940893749c610639d1cb4d1b2fe4fd591292f57bb42`.
+
+Format, documentation, lint, TypeScript and all 41 HTTP tests passed. The
+initial full unit run retained one failure in the Windows native-progress
+fixture: the interrupted Vitest child wrote a partial JSON report. The
+isolated repeat passed all five cases. A complete repeat passed all 6,786 unit
+tests with the original fixture, config and deadlines. The first-run report
+and its partial JSON evidence were retained.
+
+The native harness now requires 76 migrations and rejects secondary databases
+at 74 or 75 before creating runtime actors. The existing 90/480/1020-second
+budgets are retained. Independent GitHub CI, successor UNKNOWN and financial
+execution remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14, financial
+PAPER/LIVE dispatch and positive native collateral credit stay disabled.
+
 ## Successor NOT_SENT diagnostic — 30 November 2026
 
 Starting HEAD `10734fe248e58b9b69b0089fef7068a5bb50f181`. The RED run on
