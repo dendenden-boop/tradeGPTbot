@@ -297,8 +297,26 @@ One permanent key can START the attempt. Exact replay and explicit read recover
 the original event and server clock even after rule retirement or expiry.
 Current ownership and authorization are required for either operation. A lost
 COMMIT returns uncertainty and requires explicit reconciliation. The START
-history carries no dispatch permit. Successor execution, negative terminal
-transitions and independent CI remain pending.
+history carries no dispatch permit.
+
+## Successor NOT_SENT before START
+
+The [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-not-sent.sql)
+installs an opt-in pre-start barrier over migration 75. It authenticates the
+exact durable PREPARED attempt and current ownership and authorization epochs
+before looking up the stop key. It records the server time, reason and
+revision-2 NOT_SENT state without requiring fresh Risk or a live admission
+lease. The reason records why the caller elected to stop this attempt. It
+does not attest that an attempt reached an exchange.
+
+START and NOT_SENT use the same GLOBAL → tenant → user lock sequence and
+reciprocal insert guards under READ COMMITTED. An existing START blocks a
+stop. An existing stop blocks START before current Risk can return a policy or
+expiry error. Exact replay retains the original stop event and conflicting
+keys or reasons fail closed. Uncertain COMMIT grants no result and requires
+an explicit authorized read. The reservation, debit and Portfolio hold are
+retained. Successor UNKNOWN, financial settlement, migration packaging and
+independent CI remain pending.
 
 ## Acceptance boundary
 

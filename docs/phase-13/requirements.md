@@ -30,8 +30,13 @@ records the current server clock only after fresh Risk and exact PREPARED
 verification inside the same transaction. It uses the earlier proof and
 admission deadlines as upper bounds and retains the reservation across replay
 and uncertainty. Additive migration 75 installs the journal without adding
-history for existing attempts. Successor execution, negative terminal
-transitions and independent CI remain required.
+history for existing attempts.
+
+The [successor NOT_SENT diagnostic](current-order-risk-source.md#successor-not_sent-before-start)
+must serialize with START for the exact PREPARED attempt, retain the entire
+reservation and Portfolio hold, and support explicit authorized reconciliation
+after an uncertain stop COMMIT. Deployment packaging, successor UNKNOWN,
+execution and independent CI remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

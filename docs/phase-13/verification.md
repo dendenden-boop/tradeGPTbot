@@ -1,5 +1,37 @@
 # PHASE 13 verification
 
+## Successor NOT_SENT diagnostic — 30 November 2026
+
+Starting HEAD `10734fe248e58b9b69b0089fef7068a5bb50f181`. The RED run on
+Windows PostgreSQL 17.11 deployed migrations 1–75 under a restricted migration
+owner with `fsync=on`, then created a genuine reserved successor and PREPARED
+attempt. The restricted actor received `PAPER_ADMISSION_INPUT` for the missing
+NOT_SENT read route. The first SQL candidate preserved mutual exclusion, but a
+START after NOT_SENT could report `PAPER_ADMISSION_EXPIRED` before reaching the
+insert guard. The final candidate checks the durable barrier before fresh Risk.
+
+All five [native diagnostic cases](../../packages/database/test/fixtures/paper-postexecution-not-sent.diagnostic.ts)
+passed after opt-in installation on migration 75. They cover missing and
+wrong PREPARED scope, invalid reason, exact replay and conflicting keys,
+START-first and NOT_SENT-first ordering, a concurrent race with one committed
+outcome, a dropped COMMIT reply, readback after rule retirement and rejection
+after session revocation.
+Assertions preserve the active reservation, debit, Portfolio hold, ledger and
+native attempt count. An actual PostgreSQL stop/start recovered the exact
+NOT_SENT state through the restricted actor. The five previous START cases
+also passed with the barrier installed. The successful scratch cluster was
+removed after retaining both JSON reports, the runner log and the server log
+with SHA-256 `69ff0af9808addfc3e1bef1033a36d3fbaf8af3a82c7ffa227699799186f457f`.
+The RED evidence and both failing scratch clusters were retained.
+
+Local Windows regression passed 6,783 unit and 41 HTTP tests. Repository
+format, documentation, lint and TypeScript checks passed.
+
+Migrations 1–75 and CI configuration are unchanged. The candidate remains in
+test fixtures. Deployment packaging, successor UNKNOWN and execution, and
+independent CI are pending. PHASE 13 stays IN_PROGRESS. PHASE 14, financial
+PAPER/LIVE dispatch and positive native collateral credit remain disabled.
+
 ## Migration 75 for the successor START journal — 29–30 November 2026
 
 Two contracts failed on the 74-migration chain before START was packaged.
