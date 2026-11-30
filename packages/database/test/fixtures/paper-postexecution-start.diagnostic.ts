@@ -50,6 +50,30 @@ async function prepareSuccessor() {
   }
 }
 
+it('phase13 successor upgrade seed retains a real PREPARED attempt on migration 74', async () => {
+  const { rows } = await startFixtureSql(`SELECT
+    EXISTS (SELECT 1 FROM _prisma_migrations WHERE migration_name='202611290001_paper_postexecution_prepared'
+      AND finished_at IS NOT NULL AND rolled_back_at IS NULL) present,
+    to_regclass('ctp_paper.postexecution_start_journal') IS NULL pre_start`);
+  expect(rows).toEqual([{ present: true, pre_start: true }]);
+  const { port, input, prepared, reservation } = await prepareSuccessor();
+  try {
+    const { key, preparationKey, source, target } = input;
+    expect(prepared).toMatchObject({
+      phase: 'PREPARED',
+      request: { admission: { reservationId: reservation.reservationId } },
+    });
+    expect(
+      await port.readReservedSuccessorPreparation(
+        { key, preparationKey, source, target },
+        startIo(),
+      ),
+    ).toEqual(prepared);
+  } finally {
+    await port.close();
+  }
+});
+
 it('phase13 successor START records a genuine PREPARED transition through the restricted database role', async () => {
   const { f, request } = await currentOrderTargetReady();
   const { tenantId } = f.c.owner;

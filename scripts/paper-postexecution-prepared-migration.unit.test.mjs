@@ -12,7 +12,7 @@ it('appends only the successor PREPARED migration after the unchanged 73-file pr
   const entries = readdirSync(root)
     .filter((entry) => /^\d/u.test(entry))
     .sort();
-  expect(entries.slice(73)).toEqual([name]);
+  expect(entries[73]).toBe(name);
   expect(sha(JSON.stringify(entries.slice(0, 73).map((entry) => [entry, sha(sql(entry))])))).toBe(
     '692eab432164f8cf525ea5b2d63f492ecef688db0a79cff9aa821a4e9c217039',
   );

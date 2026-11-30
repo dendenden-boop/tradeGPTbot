@@ -13,6 +13,11 @@ import {
   verifyPaperPostexecutionPreparedStorage,
   verifyPaperPostexecutionPreparedUpgrade,
 } from './paper-postexecution-prepared-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStartUpgrade,
+  verifyPaperPostexecutionStartStorage,
+  verifyPaperPostexecutionStartUpgrade,
+} from './paper-postexecution-start-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -257,6 +262,7 @@ const expectedMigrations = [
   '202611240001_paper_postexecution_reservation',
   '202611250001_paper_postexecution_preparation_basis',
   '202611290001_paper_postexecution_prepared',
+  '202611290002_paper_postexecution_start',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -4901,6 +4907,41 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   );
   assert.equal(postexecutionPreparedCompiled.status, 'PASS');
 
+  const startSeedReport = 'test-results/paper-postexecution-start-pre75-tests.json';
+  await run(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./vitest.mjs', import.meta.resolve('vitest/package.json'))),
+      'run',
+      '--config',
+      'vitest.postexecution-start.config.ts',
+      '-t',
+      '^phase13 successor upgrade seed retains a real PREPARED attempt on migration 74$',
+      '--outputFile.json=' + startSeedReport,
+    ],
+    { env: paperAdmissionEnvironment(databases[4]), secrets, echo: true, timeoutMs: 90000 },
+  );
+  const startSeed = JSON.parse(await readFile(path.join(workspace, startSeedReport), 'utf8'));
+  assert.equal(startSeed.success, true);
+  assert.equal(startSeed.numPassedTests, 1);
+  assert.equal(startSeed.numFailedTests, 0);
+  assert.equal(startSeed.numPendingTests, 54);
+  const beforePostexecutionStart = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[74]),
+    path.join(paperMigrations, expectedMigrations[74]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartUpgrade(paperUpgrade, beforePostexecutionStart);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartUpgrade(paperUpgrade, beforePostexecutionStart);
+  const postexecutionStartCompiled = await verifyCompiledPaperPostexecutionStartUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  assert.equal(postexecutionStartCompiled.status, 'PASS');
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -4992,6 +5033,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       paperPostexecutionUpgradePreserved: true,
       paperPostexecutionCompiled: postexecutionCompiled,
       paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
+      paperPostexecutionStartCompiled: postexecutionStartCompiled,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5463,6 +5505,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(admissionReset, false);
   await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
+  await verifyPaperPostexecutionStartStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5695,6 +5738,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionResetValidated: true,
     paperPostexecutionCompiled: postexecutionCompiled,
     paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
+    paperPostexecutionStartCompiled: postexecutionStartCompiled,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5769,6 +5813,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(reset, false);
   await verifyPaperPostexecutionPreparedStorage(reset, false);
+  await verifyPaperPostexecutionStartStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET

@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import native from './vitest.database.config.js';
 
-// Uses a disposable database with migration 74 and the diagnostic START SQL.
+// Successor START uses migration 75. The explicit upgrade seed uses 74.
 export default defineConfig({
   ...native,
   test: {

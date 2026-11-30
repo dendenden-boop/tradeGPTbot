@@ -25,12 +25,13 @@ requires both the fixed PostgreSQL proof and the TypeScript verification for a
 fresh server result. It preserves the immutable attempt across key replay and
 provides a read to reconcile uncertain COMMIT. Additive migration 74 installs
 the new journal and keeps the existing reservation and attempt history intact.
-The [successor START diagnostic](current-order-risk-source.md#successor-start-diagnostic)
+The [successor START journal](current-order-risk-source.md#durable-successor-start)
 records the current server clock only after fresh Risk and exact PREPARED
 verification inside the same transaction. It uses the earlier proof and
 admission deadlines as upper bounds and retains the reservation across replay
-and uncertainty. Packaging the START diagnostic, successor execution and
-negative transitions, and independent CI remain required.
+and uncertainty. Additive migration 75 installs the journal without adding
+history for existing attempts. Successor execution, negative terminal
+transitions and independent CI remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

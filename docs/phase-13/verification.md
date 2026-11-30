@@ -1,5 +1,35 @@
 # PHASE 13 verification
 
+## Migration 75 for the successor START journal — 29–30 November 2026
+
+Two contracts failed on the 74-migration chain before START was packaged.
+They now pin the ordered migration 1–74 fingerprint and check that the
+only new table and write are for START. The previous RPC routes are retained.
+The native harness requires all 75 migrations and rejects a secondary at 74
+before cloning any actor. Existing case counts and deadlines are retained.
+
+On Windows PostgreSQL 17.11 with `fsync=on`, a `NOSUPERUSER NOBYPASSRLS`
+migration owner deployed 74. The new native seed committed a real successor
+`PREPARED` attempt through the restricted role. Deploy 74→75 and repeated
+deploy preserved all prior table rows, function identities, owners, grants and
+earlier routing. Compiled reopen recovered the exact old PREPARED descriptor.
+The START journal was empty, private and protected by forced RLS.
+
+All five selected START cases passed on the upgraded database. Compiled
+readback recovered the exact START after an actual PostgreSQL restart. Clean
+deployment of all 75 migrations produced empty PREPARED and START journals.
+Prisma schema validation passed. The PASS scratch cluster was removed after
+saving the reports and server log. Server log SHA-256
+`bc3ae2f22ecb45ecc258ce0a908a50bbfe1ffc6c89f4100d53af2e93acb7a035`.
+
+One HTTP test reached the existing 10-second limit in the initial Windows
+run. The isolated repeat passed all 41 tests with that limit unchanged.
+The complete Windows unit run passed all 6,783 tests. Formatting,
+documentation, lint, type checking and the Paper Engine build passed.
+
+Successor execution, negative terminal transitions and independent CI remain
+pending. PHASE 13 stays IN_PROGRESS.
+
 ## Successor START diagnostic — 29 November 2026
 
 The native RED created a real successor reservation and `PREPARED` attempt

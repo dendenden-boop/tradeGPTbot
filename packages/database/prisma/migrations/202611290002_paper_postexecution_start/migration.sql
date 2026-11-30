@@ -1,7 +1,8 @@
 BEGIN;
 
--- Diagnostic over deployed migration 74. START records the clock of a
--- reserved PAPER attempt. The journal does not grant execution authority.
+-- Record START for an existing PREPARED PAPER successor. The new journal
+-- starts empty and preserves the existing RPC owners, grants and routing.
+-- START stores the server clock without dispatch or financial effects.
 CREATE TABLE ctp_paper.postexecution_start_journal (
  tenant_id uuid NOT NULL, start_key text NOT NULL CHECK(start_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
  attempt_id uuid NOT NULL, reservation_id uuid NOT NULL, event_id uuid NOT NULL,

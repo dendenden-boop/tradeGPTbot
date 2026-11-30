@@ -279,10 +279,11 @@ START event, transport permit, cash or Portfolio update. [Additive migration
 installs the journal and helpers through the two existing RPCs. Existing
 reservations gain no PREPARED history during deployment.
 
-## Successor START diagnostic
+## Durable successor START
 
-The owner-installed diagnostic over migration 74 records an immutable
-`PREPARED` → `STARTED` transition in a separate journal. It takes the
+[Migration 75](../../packages/database/prisma/migrations/202611290002_paper_postexecution_start/migration.sql)
+installs an immutable `PREPARED` → `STARTED` transition in a separate journal.
+The journal starts empty on existing databases. It takes the
 reservation, preparation and START keys with the original order selector. It
 locks the same tenant and source data as preparation and reauthenticates the
 exact durable attempt. A new START recaptures market, policy, runtime, book and
@@ -296,8 +297,8 @@ One permanent key can START the attempt. Exact replay and explicit read recover
 the original event and server clock even after rule retirement or expiry.
 Current ownership and authorization are required for either operation. A lost
 COMMIT returns uncertainty and requires explicit reconciliation. The START
-history carries no dispatch permit. Successor execution and negative terminal
-transitions remain separate work, and independent CI is pending.
+history carries no dispatch permit. Successor execution, negative terminal
+transitions and independent CI remain pending.
 
 ## Acceptance boundary
 
