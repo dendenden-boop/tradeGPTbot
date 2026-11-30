@@ -1,5 +1,35 @@
 # PHASE 13 verification
 
+## Successor AFTER_START UNKNOWN diagnostic — 30 November 2026
+
+Starting HEAD `ef31b4812c47f8387b948136c7e46c7f5a5c2f5e`. On PostgreSQL 17.11
+with `fsync=on`, a restricted migration owner deployed 1–76. The RED fixture
+committed a real successor START and received `PAPER_ADMISSION_INPUT` for the
+missing UNKNOWN write. The separate pristine-path check passed on the baseline
+and confirmed that the old reservation UNKNOWN kernel rejects this successor.
+
+The opt-in diagnostic passed six PostgreSQL cases through the restricted
+admission role. They cover exact revision-3 derivation, key replay and conflict,
+missing and substituted START, NOT_SENT exclusion, concurrent UNKNOWN keys,
+dropped START and UNKNOWN COMMIT replies, rule retirement and session revocation.
+The existing Risk reservation and Portfolio hold remain active, the debit and
+ledger are retained, and no native attempt is inserted. An actual PostgreSQL
+restart recovered the exact UNKNOWN event through the same restricted role.
+The five migration-76 START/NOT_SENT cases passed with the diagnostic installed.
+The successful scratch cluster was removed after preserving the result files
+and server log. Server log SHA-256
+`cfdaaf5de90df9566e93c9302b756de0a48db024a44b62de92871065db869489`.
+The RED report and its scratch cluster were retained.
+
+Local Windows regression passed all 6,786 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+This checkpoint adds test fixtures over migration 76. Deployment packaging,
+the coupled reservation and Portfolio UNKNOWN transition, ambiguity without
+durable START, and independent CI remain pending. PHASE 13 stays IN_PROGRESS.
+Financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled. PHASE 14 remains out of scope.
+
 ## Migration 76 for successor NOT_SENT — 30 November 2026
 
 Starting HEAD `3050f9908de2905d4c17b7c588c09bb92c7fb256`. The two migration

@@ -316,8 +316,31 @@ expiry error. Exact replay retains the original stop event and conflicting
 keys or reasons fail closed. Uncertain COMMIT grants no result and requires
 an explicit authorized read. The private Paper port independently derives
 the stop state from the authenticated PREPARED record before COMMIT. The
-reservation, debit and Portfolio hold are retained. Successor UNKNOWN,
-financial settlement and independent CI remain pending.
+reservation, debit and Portfolio hold are retained.
+
+## Successor UNKNOWN after a durable START
+
+The opt-in [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-unknown.sql)
+records `STARTED` → revision 3 `UNKNOWN` with reason `AFTER_START`. The request
+selects the exact reserved order, preparation key, START key and a permanent
+UNKNOWN key. The transaction authenticates the current tenant, target and
+authorization epochs and reads the original durable START under the existing
+tenant lock. PostgreSQL derives the event identity and timestamp. The original
+START time and command are retained. One attempt can record one UNKNOWN.
+
+Exact replay and explicit reconciliation recover the same event after rule
+retirement. A changed key or predecessor conflicts. NOT_SENT remains terminal.
+A lost START COMMIT reply calls for an exact START read. If it is missing,
+the UNKNOWN route returns no outcome and the reservation remains held. A lost
+UNKNOWN COMMIT reply calls for an explicit UNKNOWN read with the same key.
+
+This diagnostic writes one attempt-history row. Risk and Portfolio retain
+the entire reservation, debit and hold at their previous revisions. The
+pristine reservation UNKNOWN route remains unavailable to this successor.
+Migration packaging, the successor's coupled reservation/Portfolio UNKNOWN
+transition, ambiguous START without a durable record, and financial execution
+remain pending. Any future execution writer must consult the current journal
+state. A historical START replay has no permit.
 
 ## Acceptance boundary
 

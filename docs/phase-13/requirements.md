@@ -37,7 +37,12 @@ must serialize with START for the exact PREPARED attempt, retain the entire
 reservation and Portfolio hold, and support explicit authorized reconciliation
 after an uncertain stop COMMIT. Migration 76 must preserve populated PREPARED
 and START journals and retain the existing ownership and role grants.
-Successor UNKNOWN, execution and independent CI remain required.
+
+The [successor AFTER_START UNKNOWN diagnostic](current-order-risk-source.md#successor-unknown-after-a-durable-start)
+requires an authenticated durable START. It preserves the full reservation
+and hold and recovers the exact outcome after an uncertain UNKNOWN COMMIT.
+Deployment packaging, a coupled reservation/Portfolio UNKNOWN transition,
+ambiguity without a durable START, execution and independent CI remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 
