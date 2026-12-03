@@ -11,20 +11,18 @@ const consumers = [eslint, configArray, estree];
 
 it('resolves patched minimatch for every actual ESLint and TypeScript parser consumer', () => {
   for (const consumer of consumers) {
-    expect(consumer('minimatch/package.json').version).toBe('11.0.1');
+    expect(consumer('minimatch/package.json').version).toBe('11.0.8');
   }
 });
 
-it('bounds globpart preprocessing amplification at the requested expansion limit', () => {
-  // GHSA-g3hv-75wg-m249: the maintainer caps the **/.. split at
-  // braceExpandMax. Six segments bound the vulnerable reproduction to 64
-  // alternatives; this test never runs the unbounded adversarial example.
+it('rejects globpart preprocessing that exceeds the requested expansion limit', () => {
+  // Six segments bound the pre-fix reproduction to 64 alternatives.
   const pattern = Array(6).fill('**/../a/b').join('/');
   for (const consumer of consumers) {
     const { Minimatch } = consumer('minimatch');
-    const result = new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 4 });
-    expect(result.set.length).toBeGreaterThan(0);
-    expect(result.set.length).toBeLessThanOrEqual(4);
+    const compile = () => new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 4 });
+    expect(compile).toThrow(RangeError);
+    expect(compile).toThrow(/too many patterns/u);
   }
 });
 

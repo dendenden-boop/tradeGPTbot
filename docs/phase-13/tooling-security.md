@@ -1,5 +1,49 @@
 # PHASE 13 tooling security maintenance
 
+## Dependency advisories during migration 78 verification — 3 December 2026
+
+The pre-existing lockfile audit returned one critical, two high and one
+moderate finding. The installed dependency checks confirmed the affected
+versions through the actual callers.
+
+| Package       | Affected lock version | Patched lock version | Advisory                                                                                                                 |
+| ------------- | --------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `cross-spawn` | `7.0.6`               | `7.1.2`              | [Critical](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)                                                            |
+| `minimatch`   | `11.0.1`              | `11.0.8`             | [High](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), [Moderate](https://github.com/advisories/GHSA-c859-jr93-m5j4) |
+| `ws`          | `8.22.0`              | `8.23.0`             | [High](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)                                                                |
+
+The lockfile update changes the affected dependency versions, their consumer
+edges and the glob helper required by `minimatch`. It retains the existing
+24-hour release-age, frozen install, peer, build and audit policies. All
+three security releases cleared the release-age requirement when checked.
+The candidate lockfile audit returned zero findings at every severity.
+
+The initial candidate with `cross-spawn` 7.1.0 failed during the ordinary
+Windows Argon2 installation. The pnpm batch shim resolved its relative
+Node entrypoint from the wrong directory. Version 7.1.2 includes the upstream
+fix for that path handling and the intervening Windows security correction.
+[Windows path fix](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2)
+[Security correction](https://github.com/advisories/GHSA-w3gc-668g-rf8f)
+
+The frozen Windows install passed on the replacement lockfile. The five
+targeted checks passed, including actual installed dependency resolution
+through ESLint, Argon2, Prisma, and each of the five WebSocket consumers. The
+new `minimatch` rejects an over-limit glob with `RangeError`. The regression
+checks this rejection and retains the ordinary glob behavior cases.
+
+The first complete unit run found a writer-owner fixture providing only 77
+ledger entries after the migration count advanced to 78. Updating the
+fixture made all 12 targeted owner-suite checks pass under the existing
+ledger, clone, role and deadline assertions. The failed report and the
+original audit and Windows-install failure are retained separately.
+
+The final Windows regression passed all 6,794 unit and 41 HTTP tests,
+formatting, documentation, lint, TypeScript, Prisma validation, the workspace
+build, and the compiled runtime probes. The frozen lockfile SHA-256 was
+`e6f6871addb1222e8c7a8fc90899f0d404c6debfe96b49a5c20f76c5517ddf16`.
+PostgreSQL migration evidence is recorded in the [migration 78 verification](verification.md#migration-78-for-successor-start-recovery--3-december-2026).
+Independent GitHub CI and PHASE 13 acceptance remain pending.
+
 ## Reproduction — 21 October 2026
 
 Starting protected main **6a4085b00d4e394b96376ee0868d9cd1b2697916** contains the initial atomic admission increment from [PR35](https://github.com/dendenden-boop/tradeGPTbot/pull/35). The merged tree exactly matches source82ea59f, whose full source Platform39481840616/CodeQL39481840847 and PR Platform39481851191/CodeQL39481851145 passed; their artifacts were verified. This does not accept a later main failure.
