@@ -32,6 +32,12 @@ const unknownReview = JSON.parse(
     'utf8',
   ),
 );
+const startAmbiguityReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-start-ambiguity-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function restore(review, text, code) {
   if (!review) return text;
@@ -52,7 +58,8 @@ export function beforePostexecutionBasisMigration(
   text,
   code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
 ) {
-  const stop = restore(unknownReview[file], text, code);
+  const unknown = restore(startAmbiguityReview[file], text, code);
+  const stop = restore(unknownReview[file], unknown, code);
   const start = restore(stopReview[file], stop, code);
   const prepared = restore(startReview[file], start, code);
   const basis = restore(preparedReview[file], prepared, code);

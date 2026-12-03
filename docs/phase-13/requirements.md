@@ -52,10 +52,11 @@ separate transaction. Readback must distinguish the request with and without
 a durable START, preserve collateral and reject an intervening NOT_SENT.
 The [ambiguity operation](current-order-risk-source.md#successor-unknown-without-a-durable-start)
 must atomically fence further START, retain the full reservation and write
-the UNKNOWN attempt and Portfolio hold. The diagnostic uses an explicit
-server recovery call, separate from the committed request. Migration
-packaging, private port verification, execution and independent CI remain
-required.
+the UNKNOWN attempt and Portfolio hold. Migration 78 installs an explicit
+server recovery call, separate from the committed request. It must preserve
+the exact populated migration-77 history and install both journals empty.
+Private port verification for the new routes, execution and independent CI
+remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

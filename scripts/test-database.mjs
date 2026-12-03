@@ -28,6 +28,11 @@ import {
   verifyPaperPostexecutionUnknownStorage,
   verifyPaperPostexecutionUnknownUpgrade,
 } from './paper-postexecution-unknown-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStartAmbiguityUpgrade,
+  verifyPaperPostexecutionStartAmbiguityStorage,
+  verifyPaperPostexecutionStartAmbiguityUpgrade,
+} from './paper-postexecution-start-ambiguity-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -275,6 +280,7 @@ const expectedMigrations = [
   '202611290002_paper_postexecution_start',
   '202611300001_paper_postexecution_not_sent',
   '202611300002_paper_postexecution_unknown',
+  '202612030001_paper_postexecution_start_ambiguity',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -5027,6 +5033,46 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     '^phase13 successor AFTER_START (?:reconciles an uncertain|requires readback|cannot use|rolls back)',
   );
 
+  const startAmbiguityConfig = 'vitest.postexecution-start-request.config.ts';
+  const beforeStartAmbiguity = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[77]),
+    path.join(paperMigrations, expectedMigrations[77]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartAmbiguityUpgrade(paperUpgrade, beforeStartAmbiguity);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartAmbiguityUpgrade(paperUpgrade, beforeStartAmbiguity);
+  const postexecutionStartAmbiguityCompiled =
+    await verifyCompiledPaperPostexecutionStartAmbiguityUpgrade(
+      paperUpgrade,
+      paperAdmissionEnvironment(databases[4]),
+    );
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-request-tests.json',
+      5,
+      62,
+      '^phase13 successor START request ',
+    );
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-ambiguity-state-tests.json',
+      3,
+      62,
+      '^phase13 successor START ambiguity (?:quarantines|serializes|requires)',
+    );
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-ambiguity-recovery-tests.json',
+      3,
+      62,
+      '^phase13 successor START ambiguity (?:refuses|rolls back|reconciles)',
+    );
+  }
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -5121,6 +5167,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       paperPostexecutionStartCompiled: postexecutionStartCompiled,
       paperPostexecutionStopCompiled: postexecutionStopCompiled,
       paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
+      paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5595,6 +5642,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStartStorage(admissionReset, false, true);
   await verifyPaperPostexecutionStopStorage(admissionReset, false);
   await verifyPaperPostexecutionUnknownStorage(admissionReset, false);
+  await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5830,6 +5878,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionStartCompiled: postexecutionStartCompiled,
     paperPostexecutionStopCompiled: postexecutionStopCompiled,
     paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
+    paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5907,6 +5956,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStartStorage(reset, false, true);
   await verifyPaperPostexecutionStopStorage(reset, false);
   await verifyPaperPostexecutionUnknownStorage(reset, false);
+  await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET

@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     ...native.test,
     include: ['packages/database/test/fixtures/paper-postexecution-start-request.diagnostic.ts'],
-    testNamePattern: /^phase13 successor START (?:request|ambiguity) /u,
+    testNamePattern: /^phase13 successor (?:START (?:request|ambiguity)|upgrade seed) /u,
   },
 });

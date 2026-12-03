@@ -75,6 +75,30 @@ async function prepare(
   return { tenantId, preparation, start, stop, reservation };
 }
 
+it.each(['PREPARED', 'STARTED'] as const)(
+  'phase13 successor upgrade seed preserves %s before migration 78',
+  async (phase) => {
+    const database = await openPaperAdmissionDatabase(options());
+    const port = await createPostgresPaperPostexecutionReservation(options());
+    try {
+      const { rows } = await startFixtureSql(`SELECT
+        to_regclass('ctp_paper.postexecution_unknown_journal') IS NOT NULL AS prior,
+        to_regclass('ctp_paper.postexecution_start_ambiguity') IS NULL AS before_upgrade`);
+      expect(rows).toEqual([{ prior: true, before_upgrade: true }]);
+      const { tenantId, preparation, start } = await prepare(port);
+      const result = await database.transaction(tenantId, startIo(), async (sql) => {
+        const prepared = await call(sql, preparation, 'PAPER_POSTEXECUTION_PREPARE');
+        if (phase === 'PREPARED') return prepared.attempt;
+        return (await call(sql, start, 'PAPER_POSTEXECUTION_START')).state;
+      });
+      expect(result).toMatchObject({ phase });
+    } finally {
+      await port.close();
+      await database.close();
+    }
+  },
+);
+
 it('phase13 successor START request records historical evidence without START or collateral changes', async () => {
   const database = await openPaperAdmissionDatabase(options());
   const port = await createPostgresPaperPostexecutionReservation(options());
@@ -234,7 +258,7 @@ it('phase13 successor START ambiguity quarantines missing START once after outbo
       options(proxy.connectionString),
     );
     try {
-      const { tenantId, preparation, start: selected, stop, reservation } = await prepare(port);
+      const { tenantId, preparation, start: selected } = await prepare(port);
       const start = { ...selected, startKey: 'ambiguity-lost-' + selected.startKey };
       const input = { ...start, unknownKey: randomUUID() };
       const prepared = await database.transaction(tenantId, startIo(), async (sql) => {
@@ -250,13 +274,9 @@ it('phase13 successor START ambiguity quarantines missing START once after outbo
       expect(await port.readReservedSuccessorStart(start, startIo())).toBeNull();
       const before = await startFixtureEffects(tenantId);
 
-      const outcomes = await Promise.all([
-        quarantine(database, tenantId, input),
-        quarantine(database, tenantId, input),
-      ]);
-      expect(outcomes.map(({ kind }) => kind).sort()).toEqual(['REPLAYED', 'UNKNOWN']);
-      const recorded = outcomes.find(({ kind }) => kind === 'UNKNOWN')!;
+      const recorded = await quarantine(database, tenantId, input);
       expect(recorded).toMatchObject({
+        kind: 'UNKNOWN',
         key: input.unknownKey,
         state: {
           phase: 'UNKNOWN',
@@ -269,36 +289,58 @@ it('phase13 successor START ambiguity quarantines missing START once after outbo
       expect(reducePaperExecutionAttempt({ state: prepared, event: lastEvent }).state).toEqual(
         recorded.state,
       );
-      expect(await quarantine(database, tenantId, input, true)).toEqual({
-        ...recorded,
-        kind: 'REPLAYED',
-      });
-      await expect(
-        quarantine(database, tenantId, { ...input, unknownKey: randomUUID() }),
-      ).rejects.toThrow('PAPER_ADMISSION_CONFLICT');
-      await expect(port.startReservedSuccessor(start, startIo())).rejects.toThrow(
-        'PAPER_ADMISSION_CONFLICT',
-      );
-      await expect(port.stopReservedSuccessorBeforeStart(stop, startIo())).rejects.toThrow(
-        'PAPER_ADMISSION_CONFLICT',
-      );
-      expect(await port.readReservedSuccessorStart(start, startIo())).toBeNull();
       expect(await startFixtureEffects(tenantId)).toEqual(before);
-      const { rows } = await startFixtureSql(
-        `SELECT
-        (SELECT count(*)::int FROM ctp_paper.reservation_state_event WHERE tenant_id=$1 AND reservation_id=$2 AND revision=2 AND status='UNKNOWN') AS state_events,
-        (SELECT status='ACTIVE' AND "consumedAmount"=0 AND "releasedAt" IS NULL FROM public.risk_reservation WHERE "tenantId"=$1 AND id=$2) AS reserved,
-        (SELECT NOT released AND unknown FROM ctp_portfolio.hold_watermark WHERE "tenantId"=$1 AND "holdId"=$3) AS held,
-        (SELECT count(*)::int FROM ctp_portfolio.outbox q JOIN ctp_paper.admission_unknown_event u ON u.tenant_id=q."tenantId" AND u.event_id::text=q."eventId"
-          WHERE u.tenant_id=$1 AND u.reservation_id=$2 AND q.type='COMMITMENT') AS outbox`,
-        [tenantId, reservation.reservationId, reservation.debits[0].holdId],
-      );
-      expect(rows).toEqual([{ state_events: 1, reserved: true, held: true, outbox: 1 }]);
     } finally {
       await interrupted.close();
     }
   } finally {
     await proxy.close();
+    await port.close();
+    await database.close();
+  }
+});
+
+it('phase13 successor START ambiguity serializes duplicate recovery and blocks late outcomes', async () => {
+  const database = await openPaperAdmissionDatabase(options());
+  const port = await createPostgresPaperPostexecutionReservation(options());
+  try {
+    const { tenantId, preparation, start, stop, reservation } = await prepare(port);
+    const input = { ...start, unknownKey: randomUUID() };
+    await database.transaction(tenantId, startIo(), async (sql) => {
+      await call(sql, preparation, 'PAPER_POSTEXECUTION_PREPARE');
+      return call(sql, start, 'PAPER_POSTEXECUTION_START_REQUEST');
+    });
+    const outcomes = await Promise.all([
+      quarantine(database, tenantId, input),
+      quarantine(database, tenantId, input),
+    ]);
+    expect(outcomes.map(({ kind }) => kind).sort()).toEqual(['REPLAYED', 'UNKNOWN']);
+    const recorded = outcomes.find(({ kind }) => kind === 'UNKNOWN')!;
+    expect(await quarantine(database, tenantId, input, true)).toEqual({
+      ...recorded,
+      kind: 'REPLAYED',
+    });
+    await expect(
+      quarantine(database, tenantId, { ...input, unknownKey: randomUUID() }),
+    ).rejects.toThrow('PAPER_ADMISSION_CONFLICT');
+    await expect(port.startReservedSuccessor(start, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_CONFLICT',
+    );
+    await expect(port.stopReservedSuccessorBeforeStart(stop, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_CONFLICT',
+    );
+    expect(await port.readReservedSuccessorStart(start, startIo())).toBeNull();
+    const { rows } = await startFixtureSql(
+      `SELECT
+        (SELECT count(*)::int FROM ctp_paper.reservation_state_event WHERE tenant_id=$1 AND reservation_id=$2 AND revision=2 AND status='UNKNOWN') AS state_events,
+        (SELECT status='ACTIVE' AND "consumedAmount"=0 AND "releasedAt" IS NULL FROM public.risk_reservation WHERE "tenantId"=$1 AND id=$2) AS reserved,
+        (SELECT NOT released AND unknown FROM ctp_portfolio.hold_watermark WHERE "tenantId"=$1 AND "holdId"=$3) AS held,
+        (SELECT count(*)::int FROM ctp_portfolio.outbox q JOIN ctp_paper.admission_unknown_event u ON u.tenant_id=q."tenantId" AND u.event_id::text=q."eventId"
+          WHERE u.tenant_id=$1 AND u.reservation_id=$2 AND q.type='COMMITMENT') AS outbox`,
+      [tenantId, reservation.reservationId, reservation.debits[0].holdId],
+    );
+    expect(rows).toEqual([{ state_events: 1, reserved: true, held: true, outbox: 1 }]);
+  } finally {
     await port.close();
     await database.close();
   }

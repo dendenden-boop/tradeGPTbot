@@ -1,5 +1,43 @@
 # PHASE 13 verification
 
+## Migration 78 for successor START recovery — 3 December 2026
+
+Starting HEAD `003af4aa266846faa19b7bdaae949a0547655448`. Both migration
+contracts were RED because the diagnostics had no tracked deployment path.
+Migration 78 installs the two private journals and the existing diagnostic
+operation in one transaction. The exact 1–77 migration prefix passes its
+content hash check. The native harness still uses the existing role and
+deadline limits and requires migration 78 in its secondary databases.
+
+PostgreSQL 17.11 with `fsync=on` verified the populated 77→78 upgrade and
+redeploy as a non-BYPASSRLS owner. PREPARED, STARTED, NOT_SENT and AFTER_START
+UNKNOWN rows, original function owners and ACLs survived. The compiled port
+reopened over the genuine predecessor states and returned exact historical
+results. Both new journals started empty and the runtime actor had no
+direct grants to their storage or internal helpers.
+
+The first migration run passed all five request cases but hit the unchanged
+15-second limit in the combined physical COMMIT-loss and contention case.
+Separate native fixtures now cover the two scenarios with the same original
+assertions and time limits.
+
+All five START request and six ambiguity cases passed with migration 78
+installed by Prisma. A physical PostgreSQL restart recovered the exact
+UNKNOWN with START still missing. Reset of the dedicated populated database
+reapplied all 78 migrations and verified both journals were empty. The
+passing cluster was deleted after saving its reports and server log with
+SHA-256 `09c2497bb75e6d475e4289518c7c4d278f635e82bb7e847a2435fef967763f76`.
+The earlier fixture timing failure and RED reports remain available. Local
+format, docs, TypeScript, Prisma validation and targeted unit checks passed.
+
+The pre-existing lockfile returned four advisories in a fresh `pnpm audit
+--json` report. These are one critical `cross-spawn`, two high findings in
+`minimatch` and `ws`, and one moderate `minimatch` finding. This migration
+checkpoint is held pending dependency remediation and independent CI.
+The new private port and successor execution still need acceptance. PHASE 13
+remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive native
+collateral credit remain disabled.
+
 ## Successor UNKNOWN without a durable START — 3 December 2026
 
 Starting HEAD `4e0c1d6833df1fc7e8f0354be266393171bdffad`. Two native RED

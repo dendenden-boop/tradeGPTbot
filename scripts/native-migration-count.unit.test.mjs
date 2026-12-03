@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 // BEGIN PAPER HISTORICAL INVENTORY FIXTURE
 // BEGIN PAPER CURRENT RISK FIXTURE
-const fixture = vi.hoisted(() => ({ count: 77, cloned: 0, inspections: [] }));
+const fixture = vi.hoisted(() => ({ count: 78, cloned: 0, inspections: [] }));
 // END PAPER CURRENT RISK FIXTURE
 // END PAPER HISTORICAL INVENTORY FIXTURE
 vi.mock('./owned-native-secondary.mjs', () => ({
@@ -27,7 +27,7 @@ import { bootstrapNativeCluster } from './native-cluster-bootstrap.mjs';
 
 // BEGIN PAPER HISTORICAL INVENTORY RESET
 // BEGIN PAPER CURRENT RISK RESET
-beforeEach(() => Object.assign(fixture, { count: 77, cloned: 0, inspections: [] }));
+beforeEach(() => Object.assign(fixture, { count: 78, cloned: 0, inspections: [] }));
 // END PAPER CURRENT RISK RESET
 // END PAPER HISTORICAL INVENTORY RESET
 function run(budget = 10000) {
@@ -73,7 +73,7 @@ function run(budget = 10000) {
 }
 // BEGIN PAPER HISTORICAL INVENTORY TITLE
 // BEGIN PAPER CURRENT RISK TITLE
-it('checks migration77 in all four secondary ledgers before starting actor cloning', async () => {
+it('checks migration78 in all four secondary ledgers before starting actor cloning', async () => {
   // END PAPER CURRENT RISK TITLE
   // END PAPER HISTORICAL INVENTORY TITLE
   const f = run();
@@ -101,7 +101,7 @@ it('rejects a secondary ledger at migration 73 before cloning any actor', async 
   expect(f.closed).toEqual(f.migrated);
   expect(fixture.cloned).toBe(0);
 });
-it.each([74, 75, 76])(
+it.each([74, 75, 76, 77])(
   'rejects a secondary ledger at migration %i before cloning any actor',
   async (count) => {
     fixture.count = count;

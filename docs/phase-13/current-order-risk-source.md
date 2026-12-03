@@ -351,13 +351,12 @@ state. A historical START replay has no permit.
 
 ## Durable request before successor START
 
-The opt-in [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-start-request.sql)
-binds a permanent START key to the authenticated PREPARED attempt before
+Additive migration 78 binds a permanent START key to the authenticated PREPARED attempt before
 the worker attempts START. The request uses server time within the original
 admission window. Its immutable receipt grants no transport authority. The
 START writer rejects a request from its own transaction so the prerequisite
 must survive an independent COMMIT. Older attempts without a request retain
-the migration-77 behavior.
+the migration-77 behavior. [Migration 78](../../packages/database/prisma/migrations/202612030001_paper_postexecution_start_ambiguity/migration.sql)
 
 Reconciliation reads the request and the exact durable START under the same
 tenant lock at READ COMMITTED. Losing the outbound COMMIT can leave the
@@ -368,8 +367,7 @@ alone cannot establish that START was attempted.
 
 ## Successor UNKNOWN without a durable START
 
-The [ambiguity diagnostic](../../packages/database/test/fixtures/paper-postexecution-start-ambiguity.sql)
-adds an explicit recovery operation for the authenticated server actor. In
+Migration 78 adds an explicit recovery operation for the authenticated server actor. In
 one READ COMMITTED transaction it locks the tenant, verifies the exact
 independently committed request and reconciles the selected START key. If
 START has already committed, recovery rejects and the AFTER_START path
@@ -383,7 +381,7 @@ reservation state and the Portfolio hold to UNKNOWN, seals the new book
 revision and records one outbox entry. The full debit stays reserved. A
 failed write rolls the whole transition back. Exact replay verifies the
 stored request, attempt and collateral chain before returning the committed
-result. Migration packaging, the private Paper port, successor execution and
+result. The private Paper port for the new routes, successor execution and
 independent CI remain acceptance work.
 
 ## Acceptance boundary

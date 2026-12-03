@@ -97,7 +97,9 @@ export async function verifySuccessorJournalStorage(db, journal, nonBypass) {
 
 export async function verifySuccessorJournalUpgrade(db, before, journal) {
   const { helpers, routes } = journal;
-  const quotedTable = '"ctp_paper"."' + journal.table + '"';
+  const addedTables = [journal.table, ...(journal.additionalTables ?? [])].map(
+    (table) => '"ctp_paper"."' + table + '"',
+  );
   assert(
     before.retained.rows.some(
       (entry) =>
@@ -106,7 +108,7 @@ export async function verifySuccessorJournalUpgrade(db, before, journal) {
   );
   const after = await capturePaperExecutionStartUpgrade(db);
   assert.deepEqual(
-    after.retained.rows.filter((entry) => entry.name !== quotedTable),
+    after.retained.rows.filter((entry) => !addedTables.includes(entry.name)),
     before.retained.rows,
   );
   assert.equal(after.retained.functions.length, before.retained.functions.length + helpers.length);
