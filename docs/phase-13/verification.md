@@ -1,5 +1,53 @@
 # PHASE 13 verification
 
+## Migration 77 for atomic successor UNKNOWN — 3 December 2026
+
+Starting HEAD `1b6dd0b60c6503dc3a8d271b24e09a42810d6488`. The two migration
+contracts and the private port contract were RED before packaging. The new
+migration preserves the exact 1–76 migration prefix and the existing RPC
+routes. It limits writes to the successor UNKNOWN causal graph. The private
+port verifies the authenticated historical START, derives attempt revision 3
+before COMMIT and rejects an altered START key or timestamp.
+
+The 183 selected unit tests passed. The native harness requires migration 77
+for secondary databases and restricted owners. It retains the existing test
+deadlines and runs the eight UNKNOWN cases in two disjoint selections of four.
+
+The first Windows runs stopped while seeding migration 76. They exposed a
+4 ms database and Node clock gap, a 15-second NOT_SENT fixture timeout,
+and an expired or aborted setup. The local relay delayed only runtime context
+responses. The NOT_SENT checks were split into two cases with their original
+assertions. The successful seed used the existing PREPARE and START RPCs
+within one bounded transaction. No test deadline or freshness rule changed.
+
+A populated PostgreSQL 17.11 database with `fsync=on` and a non-BYPASSRLS
+migration owner held genuine PREPARED, START and NOT_SENT records. Upgrade
+76→77 and redeploy preserved rows, prior function identities, owners, grants
+and security settings. Compiled reads recovered the three exact prior states.
+The new private journal was empty with forced tenant RLS and a deferred
+causal constraint.
+
+Both groups of four UNKNOWN cases and the six START/NOT_SENT cases passed
+on the upgraded database. The first state and START/NOT_SENT selections hit
+their existing START freshness guard. Each repeat used new isolated fixtures
+under the same limits. Compiled reconciliation after an actual PostgreSQL
+restart recovered the exact UNKNOWN together with its collateral proof. A
+clean deployment of all 77 migrations left the journals empty. Prisma schema
+validation and the Paper Engine build passed. The successful scratch cluster
+was removed after retaining the reports and server log. Server log SHA-256
+`0557b859e95be7caed1bb21fd85babfdff376d2e704737e53e4210f8aa7f380b`.
+Initial RED reports and failed scratch clusters were retained.
+
+Format, documentation, lint and TypeScript passed. The full Windows run
+passed 6,789 unit tests. The initial HTTP run reached the existing 10-second
+deadline in the Fastify trailer test. The sequential repeat passed all 41
+HTTP tests with the original limit.
+
+Independent GitHub CI, ambiguity without a durable START and successor
+financial execution remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14,
+financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled.
+
 ## Atomic successor UNKNOWN collateral diagnostic — 30 November 2026
 
 Starting HEAD `b8cf93177d56c5f28d2f90109a466aabe09e901e`. The previous

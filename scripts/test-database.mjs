@@ -23,6 +23,11 @@ import {
   verifyPaperPostexecutionStopStorage,
   verifyPaperPostexecutionStopUpgrade,
 } from './paper-postexecution-not-sent-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionUnknownUpgrade,
+  verifyPaperPostexecutionUnknownStorage,
+  verifyPaperPostexecutionUnknownUpgrade,
+} from './paper-postexecution-unknown-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -269,6 +274,7 @@ const expectedMigrations = [
   '202611290001_paper_postexecution_prepared',
   '202611290002_paper_postexecution_start',
   '202611300001_paper_postexecution_not_sent',
+  '202611300002_paper_postexecution_unknown',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -4949,14 +4955,14 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   assert.equal(postexecutionStartCompiled.status, 'PASS');
 
   const stopConfig = 'vitest.postexecution-not-sent.config.ts';
-  const runStopFixture = async (report, count, testName) => {
+  const runSuccessorFixture = async (config, report, count, total, testName) => {
     await run(
       process.execPath,
       [
         fileURLToPath(new URL('./vitest.mjs', import.meta.resolve('vitest/package.json'))),
         'run',
         '--config',
-        stopConfig,
+        config,
         '--outputFile.json=' + report,
         ...(testName ? ['-t', testName] : []),
       ],
@@ -4966,11 +4972,13 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     assert.equal(reportData.success, true);
     assert.equal(reportData.numPassedTests, count);
     assert.equal(reportData.numFailedTests, 0);
-    assert.equal(reportData.numPendingTests, 55 - count);
+    assert.equal(reportData.numPendingTests, total - count);
   };
-  await runStopFixture(
+  await runSuccessorFixture(
+    stopConfig,
     'test-results/paper-postexecution-stop-pre76-tests.json',
     1,
+    56,
     '^phase13 successor stop upgrade seed retains a genuine START on migration 75$',
   );
   const beforePostexecutionStop = await capturePaperExecutionStartUpgrade(paperUpgrade);
@@ -4987,7 +4995,37 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperUpgrade,
     paperAdmissionEnvironment(databases[4]),
   );
-  await runStopFixture('test-results/paper-postexecution-stop-tests.json', 5);
+  await runSuccessorFixture(stopConfig, 'test-results/paper-postexecution-stop-tests.json', 6, 56);
+
+  const beforePostexecutionUnknown = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[76]),
+    path.join(paperMigrations, expectedMigrations[76]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionUnknownUpgrade(paperUpgrade, beforePostexecutionUnknown);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionUnknownUpgrade(paperUpgrade, beforePostexecutionUnknown);
+  const postexecutionUnknownCompiled = await verifyCompiledPaperPostexecutionUnknownUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  const unknownConfig = 'vitest.postexecution-unknown.config.ts';
+  await runSuccessorFixture(
+    unknownConfig,
+    'test-results/paper-postexecution-unknown-state-tests.json',
+    4,
+    59,
+    '^phase13 successor AFTER_START (?:atomically records|preserves historical|requires an exact|serializes competing)',
+  );
+  await runSuccessorFixture(
+    unknownConfig,
+    'test-results/paper-postexecution-unknown-recovery-tests.json',
+    4,
+    59,
+    '^phase13 successor AFTER_START (?:reconciles an uncertain|requires readback|cannot use|rolls back)',
+  );
 
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
@@ -5082,6 +5120,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
       paperPostexecutionStartCompiled: postexecutionStartCompiled,
       paperPostexecutionStopCompiled: postexecutionStopCompiled,
+      paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5555,6 +5594,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
   await verifyPaperPostexecutionStartStorage(admissionReset, false, true);
   await verifyPaperPostexecutionStopStorage(admissionReset, false);
+  await verifyPaperPostexecutionUnknownStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5789,6 +5829,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
     paperPostexecutionStartCompiled: postexecutionStartCompiled,
     paperPostexecutionStopCompiled: postexecutionStopCompiled,
+    paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5865,6 +5906,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionPreparedStorage(reset, false);
   await verifyPaperPostexecutionStartStorage(reset, false, true);
   await verifyPaperPostexecutionStopStorage(reset, false);
+  await verifyPaperPostexecutionUnknownStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET

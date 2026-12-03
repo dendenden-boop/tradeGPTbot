@@ -40,9 +40,9 @@ function unknownCall(
 }
 
 async function prepare() {
-  const { f, request } = await currentOrderTargetReady();
   const port = await createPostgresPaperPostexecutionReservation(options());
   try {
+    const { f, request } = await currentOrderTargetReady();
     const reserve = { key: randomUUID(), source: request.source, target: request.target };
     const selection = { ...reserve, preparationKey: randomUUID() };
     const start = { ...selection, startKey: randomUUID() };
@@ -82,6 +82,44 @@ async function fixture(
     await database.close();
   }
 }
+
+it('phase13 successor UNKNOWN upgrade seed retains PREPARED on migration 76', () =>
+  fixture(async ({ port, prepared, selection }) => {
+    const { rows } = await startFixtureSql(`SELECT
+      EXISTS(SELECT 1 FROM _prisma_migrations WHERE migration_name='202611300001_paper_postexecution_not_sent'
+       AND finished_at IS NOT NULL AND rolled_back_at IS NULL) present,
+      to_regclass('ctp_paper.postexecution_unknown_journal') IS NULL pre_unknown`);
+    expect(rows).toEqual([{ present: true, pre_unknown: true }]);
+    expect(await port.readReservedSuccessorPreparation(selection, startIo())).toEqual(prepared);
+  }));
+
+it('phase13 successor UNKNOWN upgrade seed retains START on migration 76', async () => {
+  const database = await openPaperAdmissionDatabase(options());
+  const port = await createPostgresPaperPostexecutionReservation(options());
+  try {
+    const { f, request } = await currentOrderTargetReady();
+    const reserve = { key: randomUUID(), source: request.source, target: request.target };
+    const selector = { ...reserve, preparationKey: randomUUID() };
+    await port.reserve(reserve, startIo());
+    const started = await database.transaction(f.c.owner.tenantId, startIo(), async (sql) => {
+      const call = async (input: Record<string, unknown>) => {
+        const { rows } = await sql.query<{ result: unknown }>(
+          'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result',
+          [JSON.stringify(input)],
+        );
+        return rows[0]!.result;
+      };
+      await expect(
+        call({ ...selector, kind: 'PAPER_POSTEXECUTION_PREPARE' }),
+      ).resolves.toMatchObject({ kind: 'WRITTEN' });
+      return call({ ...selector, kind: 'PAPER_POSTEXECUTION_START', startKey: randomUUID() });
+    });
+    expect(started).toMatchObject({ kind: 'STARTED', state: { phase: 'STARTED', revision: '2' } });
+  } finally {
+    await port.close();
+    await database.close();
+  }
+});
 
 it('phase13 successor AFTER_START atomically records UNKNOWN while retaining all collateral', () =>
   fixture(async ({ database, tenantId, port, start, unknown, stop, reservation }) => {
@@ -185,8 +223,7 @@ it('phase13 successor AFTER_START preserves historical reserve and fences new pr
     const { key, source, target } = unknown;
     const selector = { key, source, target };
     const historical = await port.readPreparationBasis(selector, startIo());
-    const recorded = await unknownCall(database, tenantId, unknown);
-    const state = recorded.state as { lastEvent: { id: string } };
+    const state = await port.markReservedSuccessorUnknownAfterStart(unknown, startIo());
     expect(await port.read(selector, startIo())).toEqual(reservation);
     expect(await port.readPreparationBasis(selector, startIo())).toEqual(historical);
     await expect(port.checkPreparationRisk(selector, startIo())).rejects.toThrow(

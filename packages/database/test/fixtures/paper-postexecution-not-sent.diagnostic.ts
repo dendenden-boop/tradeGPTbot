@@ -81,7 +81,7 @@ it('phase13 successor stop upgrade seed retains a genuine START on migration 75'
   }));
 
 it('phase13 successor NOT_SENT records an exclusive pre-start barrier and preserves collateral', () =>
-  fixture(async ({ database, tenantId, start, stop, port, prepared, reservation }) => {
+  fixture(async ({ database, tenantId, stop, port, prepared, reservation }) => {
     const before = await startFixtureEffects(tenantId);
     expect(await stopCall(database, tenantId, stop, true)).toEqual({
       kind: 'MISSING',
@@ -112,17 +112,6 @@ it('phase13 successor NOT_SENT records an exclusive pre-start barrier and preser
     expect(await stopCall(database, tenantId, stop, true)).toEqual(replay);
     expect(await port.stopReservedSuccessorBeforeStart(stop, startIo())).toEqual(state);
     expect(await port.readReservedSuccessorStop(stop, startIo())).toEqual(state);
-    await expect(stopCall(database, tenantId, { ...stop, reason: 'HEALTH' })).rejects.toThrow(
-      'PAPER_ADMISSION_CONFLICT',
-    );
-    await expect(stopCall(database, tenantId, { ...stop, stopKey: randomUUID() })).rejects.toThrow(
-      'PAPER_ADMISSION_CONFLICT',
-    );
-    await startFixturePolicy(tenantId, 'USER', { maxOrderNotional: '1' });
-    await expect(port.startReservedSuccessor(start, startIo())).rejects.toThrow(
-      'PAPER_ADMISSION_CONFLICT',
-    );
-    expect(await port.readReservedSuccessorStart(start, startIo())).toBeNull();
     expect(await startFixtureEffects(tenantId)).toEqual(before);
     const { rows } = await startFixtureSql(
       `SELECT
@@ -145,6 +134,24 @@ it('phase13 successor NOT_SENT records an exclusive pre-start barrier and preser
         helper_access: false,
       },
     ]);
+  }));
+
+it('phase13 successor NOT_SENT permanently rejects changed keys or reasons and later START', () =>
+  fixture(async ({ database, tenantId, start, stop, port }) => {
+    const before = await startFixtureEffects(tenantId);
+    await port.stopReservedSuccessorBeforeStart(stop, startIo());
+    await expect(stopCall(database, tenantId, { ...stop, reason: 'HEALTH' })).rejects.toThrow(
+      'PAPER_ADMISSION_CONFLICT',
+    );
+    await expect(stopCall(database, tenantId, { ...stop, stopKey: randomUUID() })).rejects.toThrow(
+      'PAPER_ADMISSION_CONFLICT',
+    );
+    await startFixturePolicy(tenantId, 'USER', { maxOrderNotional: '1' });
+    await expect(port.startReservedSuccessor(start, startIo())).rejects.toThrow(
+      'PAPER_ADMISSION_CONFLICT',
+    );
+    expect(await port.readReservedSuccessorStart(start, startIo())).toBeNull();
+    expect(await startFixtureEffects(tenantId)).toEqual(before);
   }));
 
 it('phase13 successor NOT_SENT requires exact prepared scope and a valid reason', async () => {

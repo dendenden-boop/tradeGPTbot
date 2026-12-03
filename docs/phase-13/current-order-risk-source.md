@@ -320,7 +320,7 @@ reservation, debit and Portfolio hold are retained.
 
 ## Successor UNKNOWN after a durable START
 
-The opt-in [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-unknown.sql)
+[Migration 77](../../packages/database/prisma/migrations/202611300002_paper_postexecution_unknown/migration.sql)
 records `STARTED` → revision 3 `UNKNOWN` with reason `AFTER_START`. The request
 selects the exact reserved order, preparation key, START key and a permanent
 UNKNOWN key. The transaction authenticates the current tenant, target and
@@ -334,7 +334,7 @@ A lost START COMMIT reply calls for an exact START read. If it is missing,
 the UNKNOWN route returns no outcome and the reservation remains held. A lost
 UNKNOWN COMMIT reply calls for an explicit UNKNOWN read with the same key.
 
-The diagnostic couples the attempt event with private reservation revision 2,
+The migration couples the attempt event with private reservation revision 2,
 the full UNKNOWN hold, the Portfolio evidence and outbox, and the next sealed
 book revision in one transaction. The common PAPER reservation row retains
 its original ACTIVE envelope and immutable debit. The private journal holds
@@ -345,9 +345,10 @@ Historical reserve, preparation and START reads recover their original state.
 Historical preparation basis derives the old watermark from the verified
 reservation event. Fresh preparation rejects the newer UNKNOWN book head.
 The pristine reservation UNKNOWN route remains isolated from this cause.
-Migration packaging, ambiguous START without a durable record, financial
-execution and independent CI remain pending. Any future execution writer must
-consult the current journal state. A historical START replay has no permit.
+The private Paper port verifies the historical START and derives revision 3
+before COMMIT. Ambiguous START without a durable record, financial execution
+and independent CI remain pending. Any future execution writer must consult
+the current journal state. A historical START replay has no permit.
 
 ## Acceptance boundary
 

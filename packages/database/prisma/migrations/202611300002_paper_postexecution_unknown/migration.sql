@@ -1,6 +1,6 @@
 BEGIN;
 
--- Opt-in diagnostic over migration 76. Only a durable START can precede
+-- The new journal starts empty. Only a durable START can precede
 -- AFTER_START UNKNOWN. The successor's full collateral stays reserved and
 -- the private reservation state and Portfolio hold advance together.
 CREATE TABLE ctp_paper.postexecution_unknown_journal (

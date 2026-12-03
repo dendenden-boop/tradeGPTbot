@@ -182,6 +182,17 @@ const stopEvent = startEvent.extend({
   kind: z.literal('NOT_SENT'),
   reason: paperNotSentReasonSchema,
 });
+const unknownContent = { key, started: z.unknown(), state: z.unknown() };
+const unknownReply = z.discriminatedUnion('kind', [
+  missing,
+  z.strictObject({ kind: z.literal('REPLAYED'), ...unknownContent }),
+  z.strictObject({ kind: z.literal('UNKNOWN'), ...unknownContent }),
+]);
+const unknownEvent = startEvent.extend({
+  kind: z.literal('UNKNOWN'),
+  expectedRevision: z.literal('2'),
+  reason: z.literal('AFTER_START'),
+});
 const prerequisitesSchema = z.discriminatedUnion('kind', [
   missing,
   z.strictObject({
@@ -215,6 +226,7 @@ const prerequisitesSchema = z.discriminatedUnion('kind', [
 type Request = Omit<PaperCurrentOrderRiskRequest, 'kind'> & { readonly key: string };
 type PreparationRequest = Request & { readonly preparationKey: string };
 type StartRequest = PreparationRequest & { readonly startKey: string };
+type UnknownRequest = StartRequest & { readonly unknownKey: string };
 type StopRequest = PreparationRequest & {
   readonly stopKey: string;
   readonly reason: z.infer<typeof paperNotSentReasonSchema>;
@@ -225,6 +237,7 @@ const hash = (content: string) => createHash('sha256').update(content).digest('h
 const requestSchema = z.strictObject({ key, source: z.unknown(), target: z.unknown() });
 const journalRequestSchema = requestSchema.extend({ preparationKey: key });
 const startRequestSchema = journalRequestSchema.extend({ startKey: key });
+const unknownRequestSchema = startRequestSchema.extend({ unknownKey: key });
 const stopRequestSchema = journalRequestSchema.extend({
   stopKey: key,
   reason: paperNotSentReasonSchema,
@@ -816,6 +829,30 @@ function decodeStoppedAttempt(
   return next;
 }
 
+function decodeUnknownAttempt(
+  raw: unknown,
+  request: PaperCurrentOrderRiskRequest,
+  selection: Pick<UnknownRequest, 'key' | 'preparationKey' | 'startKey' | 'unknownKey'>,
+  read: boolean,
+  now: number,
+) {
+  validatePaperCurrentRiskJson(raw);
+  const packet = unknownReply.parse(raw);
+  if (packet.key !== selection.unknownKey) fail();
+  if (packet.kind === 'MISSING') {
+    if (!read) fail();
+    return null;
+  }
+  if (read && packet.kind !== 'REPLAYED') fail();
+  const started = decodeStartedAttempt(packet.started, request, selection, true, now);
+  if (started?.phase !== 'STARTED') fail();
+  const event = z.object({ lastEvent: unknownEvent }).parse(packet.state).lastEvent;
+  if (event.at > now) fail();
+  const next = reducePaperExecutionAttempt({ state: started, event }).state;
+  if (canonical(next) !== canonical(packet.state)) fail();
+  return next;
+}
+
 /** Private server port. The receipt carries no execution authority. */
 export async function createPostgresPaperPostexecutionReservation(options: unknown) {
   const database = await openPaperAdmissionDatabase(options);
@@ -1011,6 +1048,40 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     });
   }
 
+  async function unknownJournal(raw: UnknownRequest, io: PaperFundingIo, read: boolean) {
+    try {
+      validatePaperCurrentRiskJson(raw);
+    } catch {
+      throw Error('PAPER_ADMISSION_INPUT');
+    }
+    const parsed = unknownRequestSchema.safeParse(raw);
+    if (!parsed.success) throw Error('PAPER_ADMISSION_INPUT');
+    const { preparationKey, startKey, unknownKey, ...selector } = parsed.data;
+    const { key, request } = lookup(selector);
+    const selection = { key, preparationKey, startKey, unknownKey };
+    return database.transaction(request.source.admission.binding.tenantId, io, async (sql) => {
+      const rows = await sql.query<{ result: unknown }>(
+        read
+          ? 'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result'
+          : 'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result',
+        [
+          canonical({
+            kind: read ? 'PAPER_POSTEXECUTION_UNKNOWN_READ' : 'PAPER_POSTEXECUTION_UNKNOWN',
+            ...selection,
+            source: request.source,
+            target: request.target,
+          }),
+        ],
+      );
+      try {
+        if (rows.rows.length !== 1) fail();
+        return decodeUnknownAttempt(rows.rows[0]!.result, request, selection, read, Date.now());
+      } catch {
+        fail();
+      }
+    });
+  }
+
   return Object.freeze({
     async reserve(request: Request, io: PaperFundingIo): Promise<Readonly<Receipt>> {
       return (await operate(request, io, false)) ?? fail();
@@ -1085,6 +1156,13 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     },
     readReservedSuccessorStop(raw: StopRequest, io: PaperFundingIo) {
       return stopJournal(raw, io, true);
+    },
+    /** Records AFTER_START UNKNOWN and retains the full collateral in the same transaction. */
+    async markReservedSuccessorUnknownAfterStart(raw: UnknownRequest, io: PaperFundingIo) {
+      return (await unknownJournal(raw, io, false)) ?? fail();
+    },
+    readReservedSuccessorUnknown(raw: UnknownRequest, io: PaperFundingIo) {
+      return unknownJournal(raw, io, true);
     },
     close: database.close,
   });

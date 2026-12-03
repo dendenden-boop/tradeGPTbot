@@ -630,6 +630,58 @@ it('reads current preparation prerequisites with the historical basis in one tra
       'PAPER_ADMISSION_EVIDENCE',
     );
     expect(fake.queries.at(-1)).toBe('ROLLBACK');
+
+    const unknownInput = { ...startInput, unknownKey: 'successor-unit-unknown' };
+    const unknownEvent = {
+      id: randomUUID(),
+      kind: 'UNKNOWN',
+      expectedRevision: '2',
+      reason: 'AFTER_START',
+      at: original.expiresAt,
+    };
+    const unknownState = reducePaperExecutionAttempt({ state, event: unknownEvent }).state;
+    const historicalStart = {
+      kind: 'REPLAYED',
+      key: started.key,
+      prepared: started.prepared,
+      state,
+      proof: started.proof,
+    };
+    const unknownPacket = {
+      kind: 'UNKNOWN',
+      key: unknownInput.unknownKey,
+      started: historicalStart,
+      state: unknownState,
+    };
+    fake.payload = unknownPacket;
+    await expect(port.markReservedSuccessorUnknownAfterStart(unknownInput, io())).resolves.toEqual(
+      unknownState,
+    );
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+    await expect(port.readReservedSuccessorUnknown(unknownInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = { ...unknownPacket, kind: 'REPLAYED' };
+    await expect(port.readReservedSuccessorUnknown(unknownInput, io())).resolves.toEqual(
+      unknownState,
+    );
+    fake.payload = {
+      ...unknownPacket,
+      kind: 'REPLAYED',
+      started: { ...historicalStart, key: 'foreign-start' },
+    };
+    await expect(port.readReservedSuccessorUnknown(unknownInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    fake.payload = {
+      ...unknownPacket,
+      kind: 'REPLAYED',
+      state: { ...unknownState, startedAt: null },
+    };
+    await expect(port.readReservedSuccessorUnknown(unknownInput, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
     vi.mocked(Date.now).mockReturnValue(capturedAt);
     fake.payload = {
       facts: { ...fresh, inventory: { ...fresh.inventory, accounts: [] } },

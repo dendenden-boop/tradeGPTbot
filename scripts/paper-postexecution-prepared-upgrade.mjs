@@ -85,7 +85,10 @@ export async function verifySuccessorJournalStorage(db, journal, nonBypass) {
   for (const fn of functions) {
     assert.equal(fn.owner, relation.owner);
     assert.equal(fn.runtime_access, rpcs.includes(fn.proname));
-    assert.equal(fn.prosecdef, rpcs.includes(fn.proname));
+    assert.equal(
+      fn.prosecdef,
+      rpcs.includes(fn.proname) || (journal.definerHelpers ?? []).includes(fn.proname),
+    );
     assert.equal(fn.public_access, false);
     assert(fn.proconfig.includes('search_path=pg_catalog'));
   }
@@ -116,6 +119,16 @@ export async function verifySuccessorJournalUpgrade(db, before, journal) {
     const current = after.retained.functions.find((item) => item.signature === fn.signature);
     assert(current);
     if (!rpc) {
+      const replacement = journal.replacementBodies?.[fn.signature];
+      if (replacement !== undefined) {
+        const storedBody = /\$function\$([\s\S]*?)\$function\$/u;
+        assert.equal(storedBody.exec(current.definition)?.[1].trim(), replacement);
+        assert.equal(
+          current.definition.replace(storedBody, ''),
+          fn.definition.replace(storedBody, ''),
+        );
+        continue;
+      }
       assert.deepEqual(current, fn);
       continue;
     }
