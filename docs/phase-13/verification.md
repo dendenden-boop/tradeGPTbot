@@ -1,5 +1,43 @@
 # PHASE 13 verification
 
+## Durable request before successor START — 3 December 2026
+
+Starting HEAD `66a13c8c8db75bf1bab7de232b60cca350cf4c68`. A genuine successor
+PREPARED on migrations 1–77 returned `PAPER_ADMISSION_INPUT` for the missing
+request write. The diagnostic records the exact request without advancing
+the attempt, reservation or Portfolio. Its read uses the same tenant lock
+for the request and its confirmed or missing START.
+
+The initial test-only COMMIT request relay pointed its upstream socket at
+its own listening port. The retained report failed before acquiring an
+authorized connection. A separate endpoint URL fixed the fixture. The
+existing shared acknowledgement-loss relay stays unchanged.
+
+All five native journal cases passed on PostgreSQL 17.11 with `fsync=on`
+through the restricted actor. The request and START cannot commit together.
+The request also excludes another START key and NOT_SENT. A lost outbound
+COMMIT kept the request with START missing. A lost COMMIT reply recovered the
+existing START. The final coupled read returned both facts under the tenant
+lock. PostgreSQL stop/start then recovered the exact request from the outbound
+COMMIT loss and confirmed START was still missing. The reservation and hold
+stayed intact. An earlier preparation expired under the existing deadline.
+The passing run used fresh fixtures with the original limits.
+
+The two existing migration-77 cases passed with no START request in their
+history. Both successful scratch clusters were removed after retaining the
+reports and server logs. Final server log SHA-256
+`81ed1de216504e656bd669edb59fe951c64bbbfa771cf945fb53540dba49b633`.
+RED evidence was retained separately.
+
+Local Windows regression passed all 6,789 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+Published migrations 1–77 and the production runtime are unchanged. Migration
+packaging, the atomic UNKNOWN transition without a confirmed START, successor
+execution and independent GitHub CI remain pending. PHASE 13 stays IN_PROGRESS.
+PHASE 14, financial PAPER/LIVE dispatch and positive native collateral credit
+remain disabled.
+
 ## Migration 77 for atomic successor UNKNOWN — 3 December 2026
 
 Starting HEAD `1b6dd0b60c6503dc3a8d271b24e09a42810d6488`. The two migration

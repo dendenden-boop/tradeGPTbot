@@ -350,6 +350,24 @@ before COMMIT. Ambiguous START without a durable record, financial execution
 and independent CI remain pending. Any future execution writer must consult
 the current journal state. A historical START replay has no permit.
 
+## Durable request before successor START
+
+The opt-in [PostgreSQL diagnostic](../../packages/database/test/fixtures/paper-postexecution-start-request.sql)
+binds a permanent START key to the authenticated PREPARED attempt before
+the worker attempts START. The request uses server time within the original
+admission window. Its immutable receipt grants no transport authority. The
+START writer rejects a request from its own transaction so the prerequisite
+must survive an independent COMMIT. Older attempts without a request retain
+the migration-77 behavior.
+
+Reconciliation reads the request and the exact durable START under the same
+tenant lock at READ COMMITTED. Losing the outbound COMMIT can leave the
+request with a missing START. Losing the server reply after COMMIT can leave
+the request with a confirmed START. An unresolved request blocks substitution
+and NOT_SENT, keeping the original reservation and hold in full. A request
+alone cannot establish that START was attempted. The atomic collateral
+transition for ambiguity without a durable START remains pending.
+
 ## Acceptance boundary
 
 Tests cover genuine durable target authentication, count-once semantics, current

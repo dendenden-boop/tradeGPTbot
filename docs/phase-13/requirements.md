@@ -47,6 +47,13 @@ historical reserve/PREPARED/START reads keep their original results. Migration
 empty UNKNOWN journal. Ambiguity without a durable START, execution and
 independent CI remain required.
 
+The [durable START request](current-order-risk-source.md#durable-request-before-successor-start)
+must bind one exact PREPARED attempt and START key. START must occur in a
+separate transaction. Readback must distinguish the request with and without
+a durable START, preserve collateral and reject an intervening NOT_SENT.
+The diagnostic establishes the predecessor evidence. Durable ambiguous
+UNKNOWN and migration packaging remain required.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is
