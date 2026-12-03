@@ -1,5 +1,51 @@
 # PHASE 13 verification
 
+## Successor UNKNOWN without a durable START — 3 December 2026
+
+Starting HEAD `4e0c1d6833df1fc7e8f0354be266393171bdffad`. Two native RED
+scenarios returned `PAPER_ADMISSION_INPUT` for the missing recovery RPC.
+The first dropped the outbound START COMMIT after an independently committed
+request. The second exercised a missing request and one written in the same
+transaction as recovery.
+
+The diagnostic adds an immutable ambiguity journal after the START request
+fixture. It closes the handoff under the original tenant lock and uses the
+same collateral projection and write path as AFTER_START UNKNOWN. Attempt
+revision 2 has no START timestamp. The entire reservation stays active and
+the unchanged debit enters the UNKNOWN hold and the next sealed book head.
+The recovery RPC refuses a confirmed START. An exact retry recovers the
+existing outcome once, and a conflicting key cannot create another effect.
+
+An initial fault-injection run stopped at the existing role check because
+the test-only trigger function granted PUBLIC execute. Explicitly revoking
+that grant let the injected outbox failure reach the transaction. A later
+run hit the old preparation deadline and the combined rollback/response-loss
+test hit its 15-second limit. Those two fault cases now have separate genuine
+PREPARED fixtures with the original deadlines. A concurrent replay also hit
+the statement timeout. A fresh write now verifies the full chain once via
+the deferred cause trigger, which must succeed before the RPC returns.
+Replay still verifies the full chain before returning historical evidence.
+The confirmed START test uses its own PREPARED fixture so the missing-request
+probes do not consume its original lease.
+
+The final PostgreSQL 17.11 run with `fsync=on` passed all five ambiguity
+scenarios and three existing AFTER_START regressions. It verified concurrent
+exact replay, the late START and NOT_SENT fences, the outbox rollback and
+reconciliation of a lost UNKNOWN COMMIT reply. After a physical PostgreSQL
+restart the restricted actor recovered the exact UNKNOWN state and the
+missing START through the fixed read RPC. The successful test cluster was
+removed after preserving reports and the server log, SHA-256
+`dd05f84b0e5201a0fa7528e1d06ea2851a54d0704e764bfc30fb8956ecd1d6a0`.
+RED evidence was retained separately.
+
+Local Windows regression passed all 6,789 unit and 41 HTTP tests. Formatting,
+documentation, lint, TypeScript and Prisma schema validation passed.
+
+Published migrations 1–77 stay unchanged. The diagnostic still requires
+additive migration packaging, compiled private port verification, successor
+execution and independent GitHub CI. PHASE 13 remains IN_PROGRESS. Financial
+PAPER/LIVE dispatch and positive native collateral credit remain disabled.
+
 ## Durable request before successor START — 3 December 2026
 
 Starting HEAD `66a13c8c8db75bf1bab7de232b60cca350cf4c68`. A genuine successor

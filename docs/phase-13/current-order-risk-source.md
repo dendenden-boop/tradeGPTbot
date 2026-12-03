@@ -346,9 +346,8 @@ Historical preparation basis derives the old watermark from the verified
 reservation event. Fresh preparation rejects the newer UNKNOWN book head.
 The pristine reservation UNKNOWN route remains isolated from this cause.
 The private Paper port verifies the historical START and derives revision 3
-before COMMIT. Ambiguous START without a durable record, financial execution
-and independent CI remain pending. Any future execution writer must consult
-the current journal state. A historical START replay has no permit.
+before COMMIT. Any future execution writer must consult the current journal
+state. A historical START replay has no permit.
 
 ## Durable request before successor START
 
@@ -365,8 +364,27 @@ tenant lock at READ COMMITTED. Losing the outbound COMMIT can leave the
 request with a missing START. Losing the server reply after COMMIT can leave
 the request with a confirmed START. An unresolved request blocks substitution
 and NOT_SENT, keeping the original reservation and hold in full. A request
-alone cannot establish that START was attempted. The atomic collateral
-transition for ambiguity without a durable START remains pending.
+alone cannot establish that START was attempted.
+
+## Successor UNKNOWN without a durable START
+
+The [ambiguity diagnostic](../../packages/database/test/fixtures/paper-postexecution-start-ambiguity.sql)
+adds an explicit recovery operation for the authenticated server actor. In
+one READ COMMITTED transaction it locks the tenant, verifies the exact
+independently committed request and reconciles the selected START key. If
+START has already committed, recovery rejects and the AFTER_START path
+remains authoritative. If START is missing, the ambiguity operation closes
+the handoff. Once it commits, the original START key and NOT_SENT cannot
+advance that attempt. A missing START read by itself has no side effects.
+
+The original PREPARED produces attempt revision 2 with `startedAt: null`
+and reason `AMBIGUOUS_START_COMMIT`. The same event advances the private
+reservation state and the Portfolio hold to UNKNOWN, seals the new book
+revision and records one outbox entry. The full debit stays reserved. A
+failed write rolls the whole transition back. Exact replay verifies the
+stored request, attempt and collateral chain before returning the committed
+result. Migration packaging, the private Paper port, successor execution and
+independent CI remain acceptance work.
 
 ## Acceptance boundary
 

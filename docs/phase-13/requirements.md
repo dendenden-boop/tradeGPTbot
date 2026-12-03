@@ -44,15 +44,18 @@ reservation state, Portfolio hold and book head must advance together and
 retain the full debit. Exact replay recovers the same committed outcome and
 historical reserve/PREPARED/START reads keep their original results. Migration
 77 must preserve populated PREPARED, START and NOT_SENT history and create an
-empty UNKNOWN journal. Ambiguity without a durable START, execution and
-independent CI remain required.
+empty UNKNOWN journal.
 
 The [durable START request](current-order-risk-source.md#durable-request-before-successor-start)
 must bind one exact PREPARED attempt and START key. START must occur in a
 separate transaction. Readback must distinguish the request with and without
 a durable START, preserve collateral and reject an intervening NOT_SENT.
-The diagnostic establishes the predecessor evidence. Durable ambiguous
-UNKNOWN and migration packaging remain required.
+The [ambiguity operation](current-order-risk-source.md#successor-unknown-without-a-durable-start)
+must atomically fence further START, retain the full reservation and write
+the UNKNOWN attempt and Portfolio hold. The diagnostic uses an explicit
+server recovery call, separate from the committed request. Migration
+packaging, private port verification, execution and independent CI remain
+required.
 
 ## Historical restricted-owner acceptance checkpoint
 
