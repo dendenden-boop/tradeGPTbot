@@ -393,6 +393,37 @@ COMMIT returns no state. `readReservedSuccessorUnknownWithoutStart` recovers
 the durable outcome through a read transaction. Successor execution and
 independent CI remain acceptance work.
 
+## Calculation for a direct successor after START
+
+The internal `calculatePaperSuccessorStartedTransition` replays the accepted
+first transition at its original clock. It requires that order to be terminal
+with its reservation released. The input Portfolio must equal the resulting
+book plus exactly the successor's original unreflected quote hold, including
+all prior fill identities. It rejects a reused hold ID, insufficient cash,
+unknown collateral, and a change of account, instrument or model. The
+successor must have a distinct, later admission and an exact START descriptor.
+
+The calculation requires an unused frame with a different trade ID and a
+strictly newer native book. Reissuing a trade or snapshot under a different
+publication cannot reset its allowance. Native sequences compare as integers
+without rounding. If both snapshots lack a native sequence, strictly advancing
+exchange times are required. The two historical modes cannot mix.
+
+The calculation derives new fills, postings, order progress and the exact
+remaining or released collateral with the existing Portfolio and debit math.
+A latency wait preserves the book and the full hold. The original first-order
+calculation retains its pristine-book checks. Scope is one direct Spot BUY on
+a new trade after a terminal predecessor. Continued execution after a partial
+fill, shared reuse of an existing trade, and further orders require separate
+durable inventory and allocation contracts.
+
+The calculation accepts content only. Before persisting any effects, the
+private writer must authenticate both attempts, check the exact current book,
+verify the committed request and START against the UNKNOWN and NOT_SENT
+barriers, re-evaluate current Risk and allocate the trade once. Permanent
+replay, postings, order progress, hold changes and recovery must commit in
+the same PostgreSQL transaction.
+
 ## Acceptance boundary
 
 Tests cover genuine durable target authentication, count-once semantics, current

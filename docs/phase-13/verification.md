@@ -1,5 +1,46 @@
 # PHASE 13 verification
 
+## Direct successor calculation after START — 4 December 2026
+
+Starting HEAD `19ed327167d4c169db0b62fa68e036faef77103b`. The 205 baseline
+cases for the accepted execution and exposure math passed. Fourteen RED
+cases reproduced the missing successor calculation. The completed targeted
+suite passed 222 cases, including 17 successor cases and the 205 baseline
+cases.
+
+The first full regression caught a change to the byte-pinned first-execution
+composition. That file was restored to the exact starting content. The new
+path projects its START and calls the existing Portfolio calculation directly.
+The original preservation guard and successor regression then passed together.
+
+The calculation replays the first terminal transition at its original time,
+requires the exact resulting book plus the successor's original quote hold,
+and derives fills and collateral from the original successor command.
+The tests cover full and partial fills, a latency wait, prior fill identity
+preservation, immutable replay, a conflicting admission sequence, and
+failures for a nonterminal predecessor, changed cash, UNKNOWN, stale hold
+watermark and recycled liquidity. Native sequence checks include a pair
+that rounds to the same JavaScript number and timestamp fallback when both
+snapshots lack a sequence.
+
+The first two Windows runtime launches reached an existing deadline. Their
+reports were retained. A scratch-only run with stage logging and the original
+limits passed. The unchanged runtime script then passed directly under the
+pinned Node version. Those results do not identify the cause of the two
+initial timeouts.
+
+The final frozen Windows run passed all 6,813 unit and 41 HTTP tests, the
+workspace build and the ordinary compiled runtime check under the original
+deadlines. Prisma schema validation, formatting, documentation, lint and
+TypeScript passed. The final dependency audit reported zero vulnerabilities
+at every severity.
+
+All 78 migrations and public entrypoints stay unchanged. The next financial
+writer still needs authenticated current storage, one-use trade allocation,
+atomic effects and replay, real PostgreSQL proof and independent GitHub CI.
+PHASE 13 remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive
+native collateral credit remain disabled.
+
 ## Private port for successor START recovery — 3 December 2026
 
 Starting HEAD `6a0c67410ccee4ccc492d14fdfb510edb5697ae5`. Two RED contracts

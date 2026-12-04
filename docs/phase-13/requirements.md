@@ -59,6 +59,13 @@ The private port must verify those journal replies before COMMIT, preserve
 the original request time on replay and expose a separate read after an
 uncertain COMMIT. Successor execution and independent CI remain required.
 
+The [direct successor calculation](current-order-risk-source.md#calculation-for-a-direct-successor-after-start)
+must preserve the terminal predecessor's exact Portfolio and fill history,
+accept only the successor's original hold and reject reused trade or snapshot
+evidence. The future private writer must verify current authorization, Risk,
+START and ambiguity barriers and atomically own liquidity, replay, postings,
+order progress and hold changes. The calculation itself grants no authority.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is
