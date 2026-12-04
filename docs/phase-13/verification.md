@@ -1,5 +1,34 @@
 # PHASE 13 verification
 
+## Private port for successor START recovery — 3 December 2026
+
+Starting HEAD `6a0c67410ccee4ccc492d14fdfb510edb5697ae5`. Two RED contracts
+reproduced missing private port methods. The port now verifies the complete
+request and ambiguity packets inside the database transaction, before COMMIT.
+Reconciliation separates a missing request, a saved request with a missing
+START, and a confirmed START. A confirmed START must match the request's
+PREPARED packet and follow its recorded time. The ambiguity write derives
+attempt revision 2 from the verified original, rejects confirmed START and
+returns no result on uncertain COMMIT. Each recovery read is explicit.
+
+All 93 targeted unit tests passed. A PostgreSQL 17.11 run with `fsync=on`
+passed all five START request and six ambiguity scenarios on deployed migration 78. The private port reconciled both kinds of START COMMIT loss and an
+UNKNOWN COMMIT reply loss. After physical PostgreSQL stop/start, the compiled
+port recovered the exact persisted UNKNOWN and its START request with
+`started: null`. Server-log SHA-256
+`a5027cc660b52f4f5154ee11842eeefe06fed840a7f2041a70d079103af0a47b`.
+
+The frozen Windows install, workspace build, 6,796 unit tests, 41 HTTP
+tests, compiled runtime probes, formatting, documentation, lint, TypeScript
+and Prisma validation passed. A fresh audit found zero advisories at every
+severity.
+
+All 78 migration files, the dependency lockfile and the public entrypoints
+stay unchanged. The private port carries no dispatch permit. Successor
+execution and independent GitHub CI remain pending. PHASE 13 remains
+IN_PROGRESS. Financial PAPER/LIVE dispatch and positive native collateral
+credit remain disabled.
+
 ## Migration 78 for successor START recovery — 3 December 2026
 
 Starting HEAD `003af4aa266846faa19b7bdaae949a0547655448`. Both migration

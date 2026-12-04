@@ -55,8 +55,9 @@ must atomically fence further START, retain the full reservation and write
 the UNKNOWN attempt and Portfolio hold. Migration 78 installs an explicit
 server recovery call, separate from the committed request. It must preserve
 the exact populated migration-77 history and install both journals empty.
-Private port verification for the new routes, execution and independent CI
-remain required.
+The private port must verify those journal replies before COMMIT, preserve
+the original request time on replay and expose a separate read after an
+uncertain COMMIT. Successor execution and independent CI remain required.
 
 ## Historical restricted-owner acceptance checkpoint
 

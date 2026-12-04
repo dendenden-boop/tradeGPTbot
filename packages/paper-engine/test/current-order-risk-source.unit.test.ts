@@ -197,6 +197,226 @@ async function postexecutionProof() {
   };
 }
 
+async function startRecoveryFixture() {
+  const { request, proof } = await postexecutionProof();
+  const input = { ...request, preparationKey: 'recovery-prepared', startKey: 'recovery-start' };
+  const stamp = proof.event.timestamp;
+  const target = proof.evidence.result.target;
+  const attempt = preparePaperExecutionAttempt({
+    attemptId: randomUUID(),
+    preparedAt: stamp,
+    admission: {
+      binding: request.source.admission.binding,
+      orderId: target.orderId,
+      intentId: target.intentId,
+      decisionId: proof.receipt.decisionId,
+      reservationId: proof.receipt.reservationId,
+      dbInstrumentId: target.dbInstrumentId,
+      dbRuleId: target.dbRuleId,
+      command: target.command,
+      commandHash: target.commandHash,
+      admissionSequence: '1',
+      admittedAt: stamp,
+      expiresAt: stamp + 100,
+    },
+  });
+  const prepared = {
+    kind: 'REPLAYED',
+    key: input.preparationKey,
+    attempt,
+    proof: {
+      kind: 'PAPER_POSTEXECUTION_PREPARATION_PROOF',
+      capturedAt: stamp,
+      validUntil: stamp + 80,
+      orderId: target.orderId,
+      intentId: target.intentId,
+      decisionId: proof.receipt.decisionId,
+      reservationId: proof.receipt.reservationId,
+      commandHash: target.commandHash,
+      book: {
+        id: proof.receipt.bookId,
+        revision: proof.receipt.revision,
+        stateHash: proof.book.stateHash,
+      },
+      debit: proof.receipt.debits[0],
+      notional: '2.1',
+      snapshotHash: 'a'.repeat(64),
+      tradeHash: 'b'.repeat(64),
+      lossHash: 'c'.repeat(64),
+      policiesHash: 'd'.repeat(64),
+      runtimeHash: 'e'.repeat(64),
+    },
+  };
+  const receipt = { kind: 'RECORDED', key: input.startKey, requestedAt: stamp + 5, prepared };
+  const result = { startKey: input.startKey, requestedAt: receipt.requestedAt, prepared: attempt };
+  const readback = {
+    ...receipt,
+    kind: 'REPLAYED',
+    start: { kind: 'MISSING', key: input.startKey },
+  };
+  const startEvent = { id: randomUUID(), kind: 'START', expectedRevision: '1', at: stamp + 10 };
+  const started = {
+    kind: 'REPLAYED',
+    key: input.startKey,
+    prepared,
+    proof: prepared.proof,
+    state: reducePaperExecutionAttempt({ state: attempt, event: startEvent }).state,
+  };
+  vi.mocked(Date.now).mockReturnValue(stamp + 20);
+  return { input, receipt, result, readback, started, startEvent, stamp };
+}
+
+it('validates a historical successor START request and reads its paired START without a permit', async () => {
+  const { input, receipt, result, readback, started, startEvent, stamp } =
+    await startRecoveryFixture();
+  const port = await createPostgresPaperPostexecutionReservation(options);
+  try {
+    fake.payload = receipt;
+    const written = await port.recordReservedSuccessorStartRequest(input, io());
+    expect(written).toEqual(result);
+    expect(Object.isFrozen(written)).toBe(true);
+    expect(fake.requests.at(-1)).toEqual({ ...input, kind: 'PAPER_POSTEXECUTION_START_REQUEST' });
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+
+    fake.commitFailure = true;
+    fake.requests = [];
+    await expect(port.recordReservedSuccessorStartRequest(input, io())).rejects.toThrow(
+      'PAPER_ADMISSION_UNCERTAIN',
+    );
+    expect(fake.requests).toHaveLength(1);
+    fake.commitFailure = false;
+
+    vi.mocked(Date.now).mockReturnValue(stamp + 120);
+    fake.payload = { kind: 'MISSING', key: input.startKey };
+    await expect(port.readReservedSuccessorStartRequest(input, io())).resolves.toBeNull();
+    fake.payload = readback;
+    await expect(port.readReservedSuccessorStartRequest(input, io())).resolves.toEqual({
+      ...result,
+      started: null,
+    });
+    expect(fake.requests.at(-1)).toEqual({
+      ...input,
+      kind: 'PAPER_POSTEXECUTION_START_REQUEST_READ',
+    });
+    fake.payload = { ...readback, start: started };
+    await expect(port.readReservedSuccessorStartRequest(input, io())).resolves.toEqual({
+      ...result,
+      started: started.state,
+    });
+
+    const differentAttempt = preparePaperExecutionAttempt({
+      ...result.prepared.request,
+      attemptId: randomUUID(),
+    });
+    const differentStart = {
+      ...started,
+      prepared: { ...started.prepared, attempt: differentAttempt },
+      state: reducePaperExecutionAttempt({ state: differentAttempt, event: startEvent }).state,
+    };
+    for (const bad of [
+      { ...readback, key: 'foreign-start' },
+      { ...readback, requestedAt: stamp - 1 },
+      { ...readback, requestedAt: stamp + 80 },
+      { ...readback, requestedAt: stamp + 11, start: started },
+      { ...readback, start: differentStart },
+      { ...readback, start: { kind: 'MISSING', key: 'foreign-start' } },
+      { ...readback, permit: 'unexpected' },
+      receipt,
+    ]) {
+      fake.payload = bad;
+      await expect(port.readReservedSuccessorStartRequest(input, io())).rejects.toThrow(
+        'PAPER_ADMISSION_EVIDENCE',
+      );
+      expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    }
+    fake.payload = { ...receipt, kind: 'REPLAYED' };
+    await expect(port.recordReservedSuccessorStartRequest(input, io())).resolves.toEqual(result);
+    vi.mocked(Date.now).mockReturnValue(stamp + 20);
+    fake.payload = { ...receipt, requestedAt: stamp + 21 };
+    await expect(port.recordReservedSuccessorStartRequest(input, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    fake.requests = [];
+    await expect(
+      port.recordReservedSuccessorStartRequest({ ...input, startKey: '../invalid' }, io()),
+    ).rejects.toThrow('PAPER_ADMISSION_INPUT');
+    expect(fake.requests).toEqual([]);
+  } finally {
+    await port.close();
+  }
+});
+
+it('rederives successor ambiguity from the exact missing START and reconciles uncertain COMMIT', async () => {
+  const { input, result, readback, started, stamp } = await startRecoveryFixture();
+  const raw = { ...input, unknownKey: 'ambiguous-exact-1' };
+  const port = await createPostgresPaperPostexecutionReservation(options);
+  try {
+    vi.mocked(Date.now).mockReturnValue(stamp + 150);
+    const event = {
+      id: randomUUID(),
+      kind: 'UNKNOWN',
+      expectedRevision: '1',
+      reason: 'AMBIGUOUS_START_COMMIT',
+      at: stamp + 110,
+    };
+    const state = reducePaperExecutionAttempt({ state: result.prepared, event }).state;
+    const reply = { kind: 'UNKNOWN', key: raw.unknownKey, request: readback, state };
+    fake.payload = reply;
+    await expect(port.markReservedSuccessorUnknownWithoutStart(raw, io())).resolves.toEqual(state);
+    expect(fake.requests.at(-1)).toEqual({ ...raw, kind: 'PAPER_POSTEXECUTION_START_AMBIGUITY' });
+    expect(fake.queries.at(-1)).toBe('COMMIT');
+
+    fake.commitFailure = true;
+    fake.requests = [];
+    await expect(port.markReservedSuccessorUnknownWithoutStart(raw, io())).rejects.toThrow(
+      'PAPER_ADMISSION_UNCERTAIN',
+    );
+    expect(fake.requests).toHaveLength(1);
+    fake.commitFailure = false;
+
+    fake.payload = { kind: 'MISSING', key: raw.unknownKey };
+    await expect(port.readReservedSuccessorUnknownWithoutStart(raw, io())).resolves.toBeNull();
+    fake.payload = { ...reply, kind: 'REPLAYED' };
+    await expect(port.readReservedSuccessorUnknownWithoutStart(raw, io())).resolves.toEqual(state);
+    expect(fake.requests.at(-1)).toEqual({
+      ...raw,
+      kind: 'PAPER_POSTEXECUTION_START_AMBIGUITY_READ',
+    });
+
+    const early = reducePaperExecutionAttempt({
+      state: result.prepared,
+      event: { ...event, at: stamp + 1 },
+    }).state;
+    const future = reducePaperExecutionAttempt({
+      state: result.prepared,
+      event: { ...event, at: stamp + 151 },
+    }).state;
+    for (const bad of [
+      { ...reply, key: 'foreign-unknown' },
+      { ...reply, request: { ...readback, start: started } },
+      { ...reply, request: { kind: 'MISSING', key: raw.startKey } },
+      { ...reply, state: early },
+      { ...reply, state: future },
+      { ...reply, state: { ...state, startedAt: stamp + 10 } },
+      { ...reply, state: { ...state, lastEvent: { ...event, reason: 'AFTER_START' } } },
+    ]) {
+      fake.payload = bad;
+      await expect(port.markReservedSuccessorUnknownWithoutStart(raw, io())).rejects.toThrow(
+        'PAPER_ADMISSION_EVIDENCE',
+      );
+      expect(fake.queries.at(-1)).toBe('ROLLBACK');
+    }
+    fake.payload = reply;
+    await expect(port.readReservedSuccessorUnknownWithoutStart(raw, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+    expect(fake.queries.at(-1)).toBe('ROLLBACK');
+  } finally {
+    await port.close();
+  }
+});
+
 it('commits a fresh postexecution reservation only after certified Risk and Portfolio agree', async () => {
   const { request, proof } = await postexecutionProof();
   const port = await createPostgresPaperPostexecutionReservation(options);

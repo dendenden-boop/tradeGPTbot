@@ -358,12 +358,18 @@ START writer rejects a request from its own transaction so the prerequisite
 must survive an independent COMMIT. Older attempts without a request retain
 the migration-77 behavior. [Migration 78](../../packages/database/prisma/migrations/202612030001_paper_postexecution_start_ambiguity/migration.sql)
 
-Reconciliation reads the request and the exact durable START under the same
+The private port's `recordReservedSuccessorStartRequest` writes the request
+in its own bounded database transaction. Reconciliation via
+`readReservedSuccessorStartRequest` reads the request and the exact durable START under the same
 tenant lock at READ COMMITTED. Losing the outbound COMMIT can leave the
 request with a missing START. Losing the server reply after COMMIT can leave
 the request with a confirmed START. An unresolved request blocks substitution
 and NOT_SENT, keeping the original reservation and hold in full. A request
-alone cannot establish that START was attempted.
+alone cannot establish that START was attempted. The read returns `null`
+for a missing request and `started: null` for a saved request with a missing
+START. The port validates the requested time inside the original lease,
+checks that a returned START follows the recorded request, and compares the
+two nested PREPARED packets before returning any state.
 
 ## Successor UNKNOWN without a durable START
 
@@ -381,7 +387,10 @@ reservation state and the Portfolio hold to UNKNOWN, seals the new book
 revision and records one outbox entry. The full debit stays reserved. A
 failed write rolls the whole transition back. Exact replay verifies the
 stored request, attempt and collateral chain before returning the committed
-result. The private Paper port for the new routes, successor execution and
+result. `markReservedSuccessorUnknownWithoutStart` rederives revision 2 from
+the same PREPARED and the accepted request clock before COMMIT. An uncertain
+COMMIT returns no state. `readReservedSuccessorUnknownWithoutStart` recovers
+the durable outcome through a read transaction. Successor execution and
 independent CI remain acceptance work.
 
 ## Acceptance boundary

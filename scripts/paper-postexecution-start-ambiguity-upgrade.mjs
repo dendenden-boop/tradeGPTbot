@@ -205,6 +205,16 @@ export async function verifyCompiledPaperPostexecutionStartAmbiguityUpgrade(db, 
           ),
           row.quarantined,
         );
+        if (row.phase === 'PREPARED') {
+          assert.equal(await port.readReservedSuccessorStartRequest(start, io()), null);
+          assert.equal(
+            await port.readReservedSuccessorUnknownWithoutStart(
+              { ...start, unknownKey: randomUUID() },
+              io(),
+            ),
+            null,
+          );
+        }
       }
     } finally {
       await port.close();
