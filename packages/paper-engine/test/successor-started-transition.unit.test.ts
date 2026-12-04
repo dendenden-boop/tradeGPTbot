@@ -229,7 +229,7 @@ it('uses strictly increasing exchange timestamps for unsequenced snapshots and t
   expect(() => calculate(input)).toThrow('PAPER_SUCCESSOR_TRANSITION_LIQUIDITY');
 });
 
-it('rejects a successor that reuses the predecessor priority even with a valid START', () => {
+it('uses causal admission time when the independent certificate sequences coincide', () => {
   const { input } = fixture();
   const original = input.attempt;
   const prepared = preparePaperExecutionAttempt({
@@ -240,7 +240,13 @@ it('rejects a successor that reuses the predecessor priority even with a valid S
     },
   });
   input.attempt = reducePaperExecutionAttempt({ state: prepared, event: original.lastEvent }).state;
-  expect(() => calculate(input)).toThrow('PAPER_SUCCESSOR_TRANSITION_SCOPE');
+  expect(calculate(input).order.status).toBe('FILLED');
+});
+
+it('accepts a newer native book under a repeated adapter snapshot label', () => {
+  const { input } = fixture();
+  input.frame.book.snapshotVersion = input.predecessor.frame.book.snapshotVersion;
+  expect(calculate(input).order.status).toBe('FILLED');
 });
 
 it('rejects a historical accessor without reading its value', () => {

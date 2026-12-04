@@ -66,6 +66,12 @@ evidence. The future private writer must verify current authorization, Risk,
 START and ambiguity barriers and atomically own liquidity, replay, postings,
 order progress and hold changes. The calculation itself grants no authority.
 
+The [native execution source diagnostic](current-order-risk-source.md#native-execution-source-diagnostic)
+must reconstruct the same calculation from server-owned storage. It requires
+the independent START request, blocks both UNKNOWN paths and NOT_SENT,
+rechecks current Risk, and verifies the live hold and unused native trade.
+It does not change the deployed migration chain or allocate financial effects.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is

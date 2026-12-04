@@ -1,5 +1,56 @@
 # PHASE 13 verification
 
+## Native source for the direct successor calculation — 4 December 2026
+
+Starting HEAD `57bed447adf66be4fd29477d57b4bee8362fc55b`. The 117-case
+baseline passed. Two RED unit tests showed that different certificate
+sequences can return the same number and that a fresh native book can
+retain its adapter label. The calculation now uses causal reservation time
+and the native book sequence or exchange clock. The same trade identity
+and same or regressing native book still fail closed. The corrected targeted
+suite passed 118 cases.
+
+On PostgreSQL 17.11, the reproduction deployed the unchanged 78 migrations
+and created a real successor reservation, independently committed START
+request and START. The absent read operation failed with
+`PAPER_ADMISSION_INPUT`. The new diagnostic SQL rechecks current Risk,
+verifies that no ambiguity or stop fences the selected attempt, and
+reconstructs the calculation from the locked book, market and durable
+history. It is installed by the test database owner and remains outside
+the deployed migration chain. The existing read routes and migration
+prefix pass their preservation checks.
+
+Early positive attempts reached the existing evidence-age limits, including
+one timeout in the predecessor fixture. A single restricted-role connection
+then completed the positive case without adjusting those limits. Reservation,
+PREPARED, START request, START and source reconstruction still ran in
+separate PostgreSQL transactions. The reconstructed input passed the
+TypeScript calculation. Both the failing and successful reports were saved.
+
+The final PostgreSQL 17.11 run with `fsync=on` passed all five cases on the
+78-migration chain with the diagnostic installed separately. The positive
+case kept the order open with zero fills and retained the original hold while
+waiting for eligible post-START market data. Orders, reservations, book and
+hold state, fills, postings, outbox and liquidity allocations matched before
+and after. The other cases rejected a missing START, both ambiguity paths,
+wrong tenant, caller-supplied values, write routing and a pause added after
+START. The restricted actor could use the existing read RPC but had no direct
+grant to the helper. The Windows loopback fixture used its existing clock and
+connection compatibility settings. Server-log SHA-256
+`eaee2484689388060aede9638dc4b6d4425c45e6525af7376d20f2338d5b7607`.
+
+The frozen Windows workspace passed 6,816 unit and 41 HTTP tests, the build,
+Prisma validation, formatting, docs, lint and TypeScript. The first compiled
+runtime check timed out, and a separate run of the same command with unchanged
+deadlines passed. The dependency audit reported zero vulnerabilities at every
+severity.
+
+The financial writer still requires one-use allocation, atomic application
+of fills and postings, a storage fence against a START issued in the writer's
+own transaction, durable replay and recovery, and independent CI.
+PHASE 13 remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive
+native collateral credit remain disabled.
+
 ## Direct successor calculation after START — 4 December 2026
 
 Starting HEAD `19ed327167d4c169db0b62fa68e036faef77103b`. The 205 baseline

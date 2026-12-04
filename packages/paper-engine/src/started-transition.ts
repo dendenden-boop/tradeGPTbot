@@ -320,7 +320,6 @@ function checkFreshSuccessorLiquidity(previous: PaperFrame, current: PaperFrame)
       : nativeSequenceAdvanced(oldTrade.sourceSequence, trade.sourceSequence);
   if (
     !bookAdvanced ||
-    book.snapshotVersion === oldBook.snapshotVersion ||
     book.receivedAt <= oldBook.receivedAt ||
     trade.tradeId === oldTrade.tradeId ||
     trade.identityScope !== oldTrade.identityScope ||
@@ -395,8 +394,7 @@ export function calculatePaperSuccessorStartedTransition(raw: unknown) {
     before.decisionId === after.decisionId ||
     before.command.clientOrderId === after.command.clientOrderId ||
     oldAttempt.request.attemptId === attempt.request.attemptId ||
-    oldAttempt.lastEvent.id === attempt.lastEvent.id ||
-    BigInt(before.admissionSequence) >= BigInt(after.admissionSequence)
+    oldAttempt.lastEvent.id === attempt.lastEvent.id
   )
     successorFailure('SCOPE');
 

@@ -401,13 +401,17 @@ with its reservation released. The input Portfolio must equal the resulting
 book plus exactly the successor's original unreflected quote hold, including
 all prior fill identities. It rejects a reused hold ID, insufficient cash,
 unknown collateral, and a change of account, instrument or model. The
-successor must have a distinct, later admission and an exact START descriptor.
+successor's reservation must follow the predecessor execution, and its
+START descriptor must be exact. The two certificates use independent
+sequence counters, so equality or ordering between those counters cannot
+establish lineage.
 
 The calculation requires an unused frame with a different trade ID and a
 strictly newer native book. Reissuing a trade or snapshot under a different
 publication cannot reset its allowance. Native sequences compare as integers
 without rounding. If both snapshots lack a native sequence, strictly advancing
-exchange times are required. The two historical modes cannot mix.
+exchange times are required. The two historical modes cannot mix. A repeated
+adapter snapshot label is compatible with a strictly newer native sequence.
 
 The calculation derives new fills, postings, order progress and the exact
 remaining or released collateral with the existing Portfolio and debit math.
@@ -423,6 +427,26 @@ verify the committed request and START against the UNKNOWN and NOT_SENT
 barriers, re-evaluate current Risk and allocate the trade once. Permanent
 replay, postings, order progress, hold changes and recovery must commit in
 the same PostgreSQL transaction.
+
+## Native execution source diagnostic
+
+The [SQL diagnostic](../../packages/database/test/fixtures/paper-successor-execution-source.sql)
+is installed only in an isolated acceptance database by its migration owner.
+It adds a read operation to the existing restricted admission RPC in that
+database. The request contains only the durable selector. The operation
+requires a separately committed START request and its exact saved START.
+NOT_SENT and both UNKNOWN journals block the operation under the tenant lock.
+
+The read rechecks current Risk with the locked market, policy, runtime and
+UTC loss evidence. It reconstructs the sealed predecessor input, the current
+Portfolio, the original debit and live watermark, and both the original
+certificate market and current unused native trade. It rejects a trade
+already allocated by the predecessor writer. The result contains a deadline
+and inputs for the pure calculation. It conveys no allocation or financial
+authority. The atomic writer still must own liquidity and effects in its
+own transaction. It must enforce earlier COMMIT for the START itself, in
+addition to the request's existing transaction fence. The diagnostic is
+outside the deployed migration chain.
 
 ## Acceptance boundary
 

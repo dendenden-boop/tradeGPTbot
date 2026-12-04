@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+import { expect, it } from 'vitest';
+import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
+import { calculatePaperSuccessorStartedTransition } from '../../../paper-engine/src/started-transition.js';
+import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
+import {
+  startFixtureConnection,
+  startFixturePause,
+  startFixtureSql,
+  startIo,
+} from './paper-execution-start.js';
+
+const actor = () =>
+  new Client({ connectionString: startFixtureConnection(), statement_timeout: 2000 });
+
+async function rpc(db: Client, tenantId: string, selector: object, kind: string, write = false) {
+  await db.query('BEGIN');
+  const query = write ? 'evaluate_and_reserve' : 'reconcile_admission';
+  const { rows } = await db.query<{ result: unknown }>(
+    `WITH scope AS MATERIALIZED (SELECT set_config('app.tenant_id',$1,true))
+     SELECT ctp_paper.${query}($2::jsonb) AS result FROM scope`,
+    [tenantId, JSON.stringify({ ...selector, kind })],
+  );
+  await db.query('COMMIT');
+  return rows[0]?.result;
+}
+
+async function source(tenantId: string, selector: object, write = false) {
+  const db = actor();
+  try {
+    await db.connect();
+    return await rpc(db, tenantId, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ', write);
+  } finally {
+    await db.end();
+  }
+}
+
+async function storedEffects(tenantId: string) {
+  const { rows } = await startFixtureSql(
+    `SELECT
+      (SELECT count(*)::int FROM public.fill WHERE "tenantId"=$1) fills,
+      (SELECT count(*)::int FROM public.ledger_transaction WHERE "tenantId"=$1) ledger,
+      (SELECT count(*)::int FROM public.ledger_entry WHERE "tenantId"=$1) postings,
+      (SELECT count(*)::int FROM ctp_portfolio.outbox WHERE "tenantId"=$1) outbox,
+      (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM public."order" o WHERE "tenantId"=$1) orders,
+      (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM public.risk_reservation r WHERE "tenantId"=$1) reservations,
+      (SELECT jsonb_agg(to_jsonb(b) ORDER BY id) FROM ctp_portfolio.book b WHERE "tenantId"=$1) books,
+      (SELECT jsonb_agg(to_jsonb(w) ORDER BY book,"holdId") FROM ctp_portfolio.hold_watermark w WHERE "tenantId"=$1) watermarks,
+      (SELECT count(*)::int FROM ctp_paper.execution_liquidity WHERE tenant_id=$1) allocations`,
+    [tenantId],
+  );
+  return rows[0];
+}
+
+async function prepare() {
+  const { f, request } = await currentOrderTargetReady();
+  const reserve = { key: randomUUID(), source: request.source, target: request.target };
+  const prepared = { ...reserve, preparationKey: randomUUID() };
+  const selector = { ...prepared, startKey: randomUUID() };
+  const port = await createPostgresPaperPostexecutionReservation({
+    connectionString: startFixtureConnection(),
+    environment: 'test',
+  });
+  try {
+    const reservation = await port.reserve(reserve, startIo());
+    await port.prepareReservedSuccessor(prepared, startIo());
+    return { port, selector, reservation, tenantId: f.c.owner.tenantId };
+  } catch (error) {
+    await port.close();
+    throw error;
+  }
+}
+
+it('phase13 successor execution source reconstructs current inputs without changing financial rows', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { f, request } = await currentOrderTargetReady();
+    const tenantId = f.c.owner.tenantId;
+    const reserve = { key: randomUUID(), source: request.source, target: request.target };
+    const prepared = { ...reserve, preparationKey: randomUUID() };
+    const selector = { ...prepared, startKey: randomUUID() };
+    const { receipt } = (await rpc(db, tenantId, reserve, 'PAPER_POSTEXECUTION_RESERVE', true)) as {
+      receipt: { orderId: string; intentId: string; reservationId: string };
+    };
+    const pending = await Promise.allSettled([
+      storedEffects(tenantId),
+      rpc(db, tenantId, prepared, 'PAPER_POSTEXECUTION_PREPARE', true),
+    ]);
+    if (pending[0].status === 'rejected') throw pending[0].reason;
+    if (pending[1].status === 'rejected') throw pending[1].reason;
+    const startRequest = (await rpc(
+      db,
+      tenantId,
+      selector,
+      'PAPER_POSTEXECUTION_START_REQUEST',
+      true,
+    )) as {
+      requestedAt: number;
+    };
+    const started = (await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)) as {
+      state: unknown;
+    };
+    const reply = (await rpc(db, tenantId, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ')) as {
+      input: unknown;
+    };
+    expect(reply).toMatchObject({
+      kind: 'PAPER_SUCCESSOR_EXECUTION_SOURCE',
+      requestedAt: startRequest.requestedAt,
+      input: {
+        attempt: started.state,
+        reservation: { id: receipt.reservationId, status: 'ACTIVE' },
+      },
+    });
+    expect(calculatePaperSuccessorStartedTransition(reply.input)).toMatchObject({
+      kind: 'PAPER_SUCCESSOR_STARTED_TRANSITION_CALCULATION',
+      order: {
+        orderId: receipt.orderId,
+        intentId: receipt.intentId,
+        status: 'OPEN',
+        executedQuantity: '0',
+      },
+      reservation: { status: 'ACTIVE' },
+      holdChanges: [],
+    });
+    expect(await storedEffects(tenantId)).toEqual(pending[0].value);
+  } finally {
+    await db.end();
+  }
+});
+
+it('phase13 successor execution source requires the independent request and durable START', async () => {
+  const { port, selector, tenantId } = await prepare();
+  try {
+    await port.recordReservedSuccessorStartRequest(selector, startIo());
+    await expect(source(tenantId, selector)).rejects.toThrow(
+      'PAPER_SUCCESSOR_EXECUTION_START_REQUIRED',
+    );
+    await port.markReservedSuccessorUnknownWithoutStart(
+      { ...selector, unknownKey: randomUUID() },
+      startIo(),
+    );
+    await expect(source(tenantId, selector)).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_BLOCKED');
+  } finally {
+    await port.close();
+  }
+});
+
+it('phase13 successor execution source rejects an AFTER_START ambiguity despite the exact historical START', async () => {
+  const { port, selector, tenantId } = await prepare();
+  try {
+    await port.recordReservedSuccessorStartRequest(selector, startIo());
+    const started = await port.startReservedSuccessor(selector, startIo());
+    await port.markReservedSuccessorUnknownAfterStart(
+      { ...selector, unknownKey: randomUUID() },
+      startIo(),
+    );
+    expect(await port.readReservedSuccessorStart(selector, startIo())).toEqual(started);
+    await expect(source(tenantId, selector)).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_BLOCKED');
+  } finally {
+    await port.close();
+  }
+});
+
+it('phase13 successor execution source rejects caller-supplied effects and write routing', async () => {
+  const { port, selector, tenantId } = await prepare();
+  try {
+    await expect(source(tenantId, { ...selector, amount: '0' })).rejects.toThrow(
+      'PAPER_ADMISSION_INPUT',
+    );
+    await expect(source(tenantId, selector, true)).rejects.toThrow('PAPER_ADMISSION_INPUT');
+    await expect(source(randomUUID(), selector)).rejects.toThrow('PAPER_ADMISSION_SCOPE');
+    const { rows } = await startFixtureSql(`SELECT
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_source(jsonb)','EXECUTE') helper,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') reconcile`);
+    expect(rows).toEqual([{ helper: false, reconcile: true }]);
+  } finally {
+    await port.close();
+  }
+});
+
+it('phase13 successor execution source rechecks a pause installed after START', async () => {
+  const { port, selector, tenantId } = await prepare();
+  try {
+    await port.recordReservedSuccessorStartRequest(selector, startIo());
+    await port.startReservedSuccessor(selector, startIo());
+    await startFixturePause(tenantId, 'PAUSED');
+    await expect(source(tenantId, selector)).rejects.toThrow('PAPER_ADMISSION_LIMIT');
+  } finally {
+    await port.close();
+  }
+});
