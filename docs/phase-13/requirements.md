@@ -73,6 +73,11 @@ UNKNOWN paths and NOT_SENT, rechecks current Risk, and verifies the live hold
 and unused native trade. The PostgreSQL calculation must agree with the
 TypeScript result on fills, postings, position basis, reservation changes,
 hold evidence and the resulting book.
+
+The [successor liquidity claim](current-order-risk-source.md#successor-liquidity-claim-before-commit)
+must be unique within its account and configuration and may commit only with
+matching durable accounting. Waiting and rolled-back execution attempts
+leave the trade unallocated.
 It does not change the deployed migration chain or allocate financial effects.
 
 ## Historical restricted-owner acceptance checkpoint

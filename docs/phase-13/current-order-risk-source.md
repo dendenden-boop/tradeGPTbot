@@ -459,6 +459,22 @@ The read operation conveys no allocation or financial authority. The atomic
 writer must check both transaction boundaries and commit liquidity and
 effects together. The diagnostic is outside the deployed migration chain.
 
+## Successor liquidity claim before COMMIT
+
+The isolated staging fixture takes only the execution key and saved
+selectors. It obtains the authenticated source under the existing locks.
+A waiting result creates no claim. An eligible result records the execution,
+attempt, reservation, previous book revision, expected portfolio hash and
+native trade identity. Unique constraints cover the execution key, attempt,
+reservation and tenant/account/configuration/trade identity.
+
+The deferred PostgreSQL constraint requires the corresponding execution
+commit and the same native allocation, before and after frames, source
+clocks and calculated effects. It also invokes the existing financial
+validator. A failed check rolls back the claim with the transaction. The
+fixture installs after the source diagnostic in a disposable database. The
+financial writer and recovery path remain acceptance work.
+
 ## Acceptance boundary
 
 Tests cover genuine durable target authentication, count-once semantics, current

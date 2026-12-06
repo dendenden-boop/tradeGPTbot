@@ -1,5 +1,38 @@
 # PHASE 13 verification
 
+## Transaction guard for successor liquidity — 6 December 2026
+
+Starting HEAD `d7ac96ec077ffeb5b9db481797ab3e8ba7e12e7a`. The native RED
+scenario prepared and started the real successor, published post-START
+market data and reached the missing database staging operation.
+
+The isolated journal stages a claim under the authenticated Risk and
+market locks. Its deferred validator requires the matching durable
+execution commit and liquidity allocation, then invokes the existing
+financial validator. Waiting leaves the journal empty. The staging
+fixture installs after the source diagnostic on a disposable database.
+
+An early PostgreSQL 17.11 run with `fsync=on` passed all 13 cases. A real
+post-latency fill staged one claim, a second key conflicted, and COMMIT
+rolled back the claim because the financial effects were absent. A focused
+rerun found that market expiry could mask the second key's conflict. The
+journal now checks known, authorized conflicts before recapturing current
+Risk. The unique constraints still check requests that race the lookup.
+
+The final native rerun passed all 13 cases with `fsync=on`. Waiting did not
+stage a claim. The authorized alternate key still conflicted, and COMMIT
+without the accounting effects rolled back the claim while leaving the
+order, reserve, fills, postings, portfolio and liquidity unchanged.
+Server-log SHA-256
+`62990a67402beab47fbbff3b4f966326d5045c70c45cec87a53a87d2877de34f`.
+
+The Paper Engine, Portfolio and preservation regression passed 2,835 unit
+cases. Formatting, docs, scoped lint and TypeScript passed. The 78
+published migration files matched the starting commit.
+PHASE 13 remains IN_PROGRESS. Successful atomic application of the
+accounting effects, recovery after uncertain COMMIT and independent GitHub
+CI remain acceptance work.
+
 ## PostgreSQL accounting for the direct PAPER successor — 6 December 2026
 
 Starting HEAD `3f46f525c6fadbc748ca9f4dfc4580884d6f9131`. The 29-case

@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 const root = 'packages/database/prisma/migrations';
 const previous = '202612030001_paper_postexecution_start_ambiguity';
 const source = 'packages/database/test/fixtures/paper-successor-execution-source.sql';
+const stage = 'packages/database/test/fixtures/paper-successor-execution-stage.sql';
 const readSql = (name) =>
   readFileSync(`${root}/${name}/migration.sql`, 'utf8').replaceAll('\r\n', '\n');
 const digest = (data) => createHash('sha256').update(data).digest('hex');
@@ -41,4 +42,21 @@ it('preserves the existing RPCs and writes only START transaction provenance', (
   ]);
   expect(migration).not.toMatch(/^\s*(?:UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu);
   expect(migration).not.toContain('FUNCTION ctp_paper.evaluate_and_reserve(');
+});
+
+it('stages execution privately and keeps the prior write routes byte-for-byte', () => {
+  const migration = readFileSync(stage, 'utf8').replaceAll('\r\n', '\n');
+  const writeRpc =
+    /^CREATE OR REPLACE FUNCTION ctp_paper\.evaluate_and_reserve\(p jsonb\)[\s\S]+?^END \$\$;/mu;
+  const route =
+    " IF p->>'kind'='PAPER_SUCCESSOR_EXECUTION_STAGE' THEN RETURN ctp_paper.stage_successor_execution(p); END IF;\n";
+  expect(migration).toContain(route);
+  expect(writeRpc.exec(migration)?.[0]?.replace(route, '')).toBe(
+    writeRpc.exec(readSql(previous))?.[0],
+  );
+  expect(migration.match(/^\s*INSERT INTO \S+/gmu)?.map((line) => line.trim())).toEqual([
+    'INSERT INTO ctp_paper.successor_execution_stage(',
+  ]);
+  expect(migration).not.toMatch(/^\s*(?:UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu);
+  expect(migration).toContain('REVOKE ALL ON ctp_paper.successor_execution_stage');
 });

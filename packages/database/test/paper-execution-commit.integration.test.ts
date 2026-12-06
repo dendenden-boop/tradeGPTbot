@@ -1810,4 +1810,4 @@ it('paper-current-risk: a newer ticker-only observation cannot be ignored in fav
   expect(await startFixtureEffects(f.c.owner.tenantId)).toEqual(before);
 });
 
-export { currentOrderTargetReady, openActual };
+export { currentOrderTargetReady, openActual, refreshCurrentRiskEvidence, refreshValuationMark };
