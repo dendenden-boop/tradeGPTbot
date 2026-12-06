@@ -70,7 +70,9 @@ The [native execution source diagnostic](current-order-risk-source.md#native-exe
 must reconstruct the same calculation from server-owned storage. It requires
 earlier commits for both the START request and the exact START, blocks both
 UNKNOWN paths and NOT_SENT, rechecks current Risk, and verifies the live hold
-and unused native trade.
+and unused native trade. The PostgreSQL calculation must agree with the
+TypeScript result on fills, postings, position basis, reservation changes,
+hold evidence and the resulting book.
 It does not change the deployed migration chain or allocate financial effects.
 
 ## Historical restricted-owner acceptance checkpoint

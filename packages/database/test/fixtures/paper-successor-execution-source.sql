@@ -30,6 +30,108 @@ REVOKE ALL ON FUNCTION ctp_paper.record_postexecution_start_origin() FROM PUBLIC
 CREATE TRIGGER record_postexecution_start_origin AFTER INSERT ON ctp_paper.postexecution_start_journal
  FOR EACH ROW EXECUTE FUNCTION ctp_paper.record_postexecution_start_origin();
 
+-- Pure derivation for one direct Spot BUY successor. Inputs must come from
+-- the authenticated execution source before any effects can be persisted.
+CREATE FUNCTION ctp_paper.derive_successor_execution_effects(p jsonb) RETURNS jsonb
+ LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE
+ predecessor jsonb := p->'predecessor'; portfolio jsonb := p->'portfolio';
+ old_frame jsonb := predecessor->'frame'; frame jsonb := p->'frame';
+ old_book jsonb := old_frame->'book'; book jsonb := frame->'book';
+ old_trade jsonb := old_frame->'trade'; trade jsonb := frame->'trade';
+ old_admission jsonb := predecessor #> '{attempt,request,admission}';
+ admission jsonb := p #> '{attempt,request,admission}';
+ debit jsonb := p #> '{reservation,debits,0}';
+ instrument jsonb := frame #> '{record,instrument}';
+ base text := instrument->>'baseAsset'; quote text := instrument->>'quoteAsset';
+ prior jsonb; prior_state jsonb; hold jsonb; shadow jsonb; effects jsonb; delta jsonb; state jsonb;
+ prior_position jsonb; position jsonb; pending jsonb; key text; fees numeric; cash numeric;
+BEGIN
+ IF p IS NULL OR octet_length(p::text)>16777216
+  OR NOT coalesce(ctp_market.snapshot_keys(p,ARRAY['now','attempt','frame','portfolio','original','reservation','predecessor']),false)
+ THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_INPUT'; END IF;
+
+ prior:=ctp_paper.derive_pristine_effects(predecessor);
+ prior_state:=prior->'state';
+ hold:=jsonb_build_object('id',debit->'holdId','asset',debit->'asset','amount',debit->'amount','status','RESERVED','reflected',false);
+ SELECT (v->>'available')::numeric INTO cash FROM jsonb_array_elements(prior_state->'balances') v WHERE v->>'asset'=quote;
+ IF prior #>> '{order,status}' NOT IN ('FILLED','EXPIRED')
+  OR prior #>> '{reservation,status}' IS DISTINCT FROM 'RELEASED'
+  OR prior_state->'holds' IS DISTINCT FROM '[]'::jsonb
+  OR ctp_paper.execution_math_time(p #> '{original,now}')<=ctp_paper.execution_math_time(predecessor->'now')
+  OR p #> '{reservation,watermarks,0,timestamp}' IS DISTINCT FROM p #> '{original,now}'
+  OR debit->'holdId' IS NOT DISTINCT FROM prior #> '{reservation,debits,0,holdId}'
+  OR debit->>'asset' IS DISTINCT FROM quote OR cash IS NULL
+  OR cash<ctp_paper.execution_math_number(debit->'amount',true)
+  OR portfolio IS DISTINCT FROM (prior_state||jsonb_build_object('holds',jsonb_build_array(hold)))
+ THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_HISTORY'; END IF;
+
+ IF admission->'binding' IS DISTINCT FROM old_admission->'binding'
+  OR admission->'dbInstrumentId' IS DISTINCT FROM old_admission->'dbInstrumentId'
+  OR p #> '{attempt,request,attemptId}' IS NOT DISTINCT FROM predecessor #> '{attempt,request,attemptId}'
+  OR p #> '{attempt,lastEvent,id}' IS NOT DISTINCT FROM predecessor #> '{attempt,lastEvent,id}'
+  OR admission #> '{command,clientOrderId}' IS NOT DISTINCT FROM old_admission #> '{command,clientOrderId}'
+  OR frame->'model' IS DISTINCT FROM old_frame->'model'
+ THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_SCOPE'; END IF;
+ FOREACH key IN ARRAY ARRAY['orderId','intentId','decisionId','reservationId'] LOOP
+  IF admission->key IS NOT DISTINCT FROM old_admission->key THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_SCOPE'; END IF;
+ END LOOP;
+ FOREACH key IN ARRAY ARRAY['id','baseAsset','quoteAsset'] LOOP
+  IF instrument->key IS DISTINCT FROM old_frame #> ARRAY['record','instrument',key] THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_SCOPE'; END IF;
+ END LOOP;
+
+ -- Derive the increment with the published first-fill arithmetic. It checks
+ -- the exact START, command, original debit, fill and hold watermark shape.
+ -- The shadow state omits inventory and accumulated history only.
+ shadow:=portfolio||jsonb_build_object('positions','[]'::jsonb,'pending','[]'::jsonb,'lastEconomicAt',NULL,'balances',
+  coalesce((SELECT jsonb_agg(v ORDER BY n) FROM jsonb_array_elements(portfolio->'balances') WITH ORDINALITY t(v,n) WHERE v->>'asset'<>base),'[]'::jsonb));
+ effects:=ctp_paper.derive_pristine_effects((p-'predecessor')||jsonb_build_object('portfolio',shadow));
+
+ -- Source sequences have already been validated as integer strings. Numeric
+ -- comparison preserves their full precision even beyond JavaScript's limit.
+ IF (book->>'sourceSequence' IS NULL)<>(old_book->>'sourceSequence' IS NULL)
+  OR (CASE WHEN book->>'sourceSequence' IS NULL THEN
+    NOT coalesce((book->>'exchangeTime')::bigint>(old_book->>'exchangeTime')::bigint,false)
+   ELSE (book->>'sourceSequence')::numeric<=(old_book->>'sourceSequence')::numeric
+    OR coalesce((book->>'exchangeTime')::bigint<(old_book->>'exchangeTime')::bigint,false) END)
+  OR (book->>'receivedAt')::bigint<=(old_book->>'receivedAt')::bigint
+  OR trade->'tradeId' IS NOT DISTINCT FROM old_trade->'tradeId'
+  OR trade->'identityScope' IS DISTINCT FROM old_trade->'identityScope'
+  OR (trade->>'sourceSequence' IS NULL)<>(old_trade->>'sourceSequence' IS NULL)
+  OR (trade->>'sourceSequence')::numeric<=(old_trade->>'sourceSequence')::numeric
+  OR (trade->>'exchangeTime')::bigint<=(old_trade->>'exchangeTime')::bigint
+  OR (trade->>'receivedAt')::bigint<=(old_trade->>'receivedAt')::bigint
+ THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_LIQUIDITY'; END IF;
+
+ delta:=effects->'state';
+ state:=portfolio||jsonb_build_object('holds',delta->'holds');
+ IF jsonb_array_length(effects->'fills')=0 THEN RETURN effects||jsonb_build_object('state',state); END IF;
+
+ prior_position:=prior_state #> '{positions,0}';
+ position:=delta #> '{positions,0}';
+ IF coalesce((SELECT (v->>'total')::numeric FROM jsonb_array_elements(portfolio->'balances') v WHERE v->>'asset'=base),0)
+  <>coalesce((prior_position->>'quantity')::numeric,0)
+  OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(delta->'pending') f(id) WHERE (portfolio->'pending') ? f.id)
+ THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_HISTORY'; END IF;
+
+ state:=ctp_paper.execution_math_cash(state,base,(position->>'quantity')::numeric);
+ state:=ctp_paper.execution_math_cash(state,quote,-(effects #>> '{reservation,debits,0,spent}')::numeric);
+ IF prior_position IS NOT NULL THEN
+  fees:=(prior_position->>'feesQuote')::numeric+(position->>'feesQuote')::numeric;
+  position:=prior_position||jsonb_build_object(
+   'quantity',ctp_paper.execution_math_aggregate((prior_position->>'quantity')::numeric+(position->>'quantity')::numeric),
+   'basis',ctp_paper.execution_math_aggregate((prior_position->>'basis')::numeric+(position->>'basis')::numeric),
+   'feesQuote',ctp_paper.execution_math_aggregate(fees),
+   'fees',CASE WHEN fees=0 THEN '{}'::jsonb ELSE jsonb_build_object(quote,ctp_paper.execution_math_aggregate(fees)) END);
+ END IF;
+ pending:=(state->'pending')||(delta->'pending');
+ state:=state||jsonb_build_object('positions',jsonb_build_array(position),'pending',pending,'lastEconomicAt',delta->'lastEconomicAt');
+ IF octet_length(ctp_admission.canonical(state))>1048576 THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EFFECTS_INPUT'; END IF;
+ RETURN effects||jsonb_build_object('state',state);
+END $$;
+
+REVOKE ALL ON FUNCTION ctp_paper.derive_successor_execution_effects(jsonb) FROM PUBLIC,ctp_paper_risk_admission;
+
 CREATE FUNCTION ctp_paper.successor_execution_source(p jsonb) RETURNS jsonb
  LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
 DECLARE
@@ -39,7 +141,7 @@ DECLARE
  predecessor ctp_paper.execution_commit%ROWTYPE;
  facts jsonb; proof jsonb; basis jsonb; receipt jsonb; history jsonb;
  configuration jsonb; original jsonb; original_snapshot jsonb; original_trade jsonb;
- snapshot jsonb; trade jsonb; frame jsonb; portfolio jsonb; watermark jsonb; input jsonb;
+ snapshot jsonb; trade jsonb; frame jsonb; portfolio jsonb; watermark jsonb; input jsonb; effects jsonb;
  native bytea; evaluated_at bigint; valid_until bigint; start_xid xid8;
 BEGIN
  IF ctp_paper.valid_admission_runtime() IS NOT TRUE THEN RAISE EXCEPTION 'PAPER_ADMISSION_ROLE_UNSAFE'; END IF;
@@ -130,8 +232,10 @@ BEGIN
    'book',original_snapshot->'book','trade',original_trade),
   'reservation',jsonb_build_object('id',receipt->'reservationId','decisionId',receipt->'decisionId','orderId',receipt->'orderId',
    'intentId',receipt->'intentId','revision','1','status','ACTIVE','debits',receipt->'debits','watermarks',jsonb_build_array(watermark)));
+ effects:=ctp_paper.derive_successor_execution_effects(input);
+ IF floor(extract(epoch FROM clock_timestamp())*1000)::bigint>=valid_until THEN RAISE EXCEPTION 'PAPER_ADMISSION_EXPIRED'; END IF;
  RETURN jsonb_build_object('kind','PAPER_SUCCESSOR_EXECUTION_SOURCE','requestedAt',history->'requestedAt',
-  'input',input,'proof',proof,'configurationId',configuration->'id','nativeIdentity',encode(native,'hex'));
+  'input',input,'proof',proof,'configurationId',configuration->'id','nativeIdentity',encode(native,'hex'),'effects',effects);
 EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation OR numeric_value_out_of_range
  THEN RAISE EXCEPTION 'PAPER_ADMISSION_EVIDENCE';
 END $$;

@@ -447,11 +447,17 @@ The read rechecks current Risk with the locked market, policy, runtime and
 UTC loss evidence. It reconstructs the sealed predecessor input, the current
 Portfolio, the original debit and live watermark, and both the original
 certificate market and current unused native trade. It rejects a trade
-already allocated by the predecessor writer. The result contains a deadline
-and inputs for the pure calculation. It conveys no allocation or financial
-authority. The atomic writer still must check both transaction boundaries
-and commit liquidity and effects together. The diagnostic is outside the
-deployed migration chain.
+already allocated by the predecessor writer. The result contains a deadline,
+the inputs and the effects derived independently by PostgreSQL. The SQL
+replays the predecessor, verifies the exact successor hold and checks native
+market sequence progression. It reuses the published Spot BUY calculation for
+the incremental fills, postings and reservation. It then adds the new cash
+and position amounts to the existing book, retaining its basis, fees and
+pending fill history. Waiting keeps the existing book and hold intact.
+
+The read operation conveys no allocation or financial authority. The atomic
+writer must check both transaction boundaries and commit liquidity and
+effects together. The diagnostic is outside the deployed migration chain.
 
 ## Acceptance boundary
 

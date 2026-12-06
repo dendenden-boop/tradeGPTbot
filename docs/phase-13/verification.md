@@ -1,5 +1,34 @@
 # PHASE 13 verification
 
+## PostgreSQL accounting for the direct PAPER successor — 6 December 2026
+
+Starting HEAD `3f46f525c6fadbc748ca9f4dfc4580884d6f9131`. The 29-case
+targeted baseline passed. Four native RED cases encountered the absent
+successor effects function on an isolated database with all 78 published
+migrations. The first PostgreSQL rerun passed all four cases, comparing full
+and partial fills and latency wait against TypeScript and rejecting altered
+history and repeated native sequence.
+
+The isolated source returns the derived effects with the same authenticated
+input and deadline. The private calculation verifies lineage and uses the
+published Spot BUY arithmetic for the incremental effects. It preserves the
+previous fills and accumulates book balances, position basis and fees. This
+work grants no liquidity and applies no financial effects.
+
+The final native run passed all 12 cases on PostgreSQL 17.11 with `fsync=on`.
+The comparisons covered full and partial fills, two price levels, a latency
+wait and unsequenced market data. The authenticated waiting case matched
+TypeScript and left the stored order, reserve, book, allocations and
+accounting rows intact. The native role has no direct execution grant on
+the derivation function. Server-log SHA-256
+`cf46a2bcc7b29fe4baa55e59c5a0cb7a272379b2b4445afeb08eb0b630fab222`.
+
+The Paper Engine, Portfolio and preservation regression passed 2,834 unit
+cases. Formatting, documentation, scoped lint and TypeScript passed. The
+published migration prefix matched the starting commit. PHASE 13 remains
+IN_PROGRESS. Atomic execution and liquidity allocation, recovery and
+independent GitHub CI remain open.
+
 ## Independent START commit for successor execution — 6 December 2026
 
 Starting HEAD `76ea59a32da2be7af5658163374ebb45c0a07a2c`. The 29-case

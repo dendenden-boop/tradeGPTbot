@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
+import { parseDecimal } from '@ctp/exchange-core';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
 import { calculatePaperSuccessorStartedTransition } from '../../../paper-engine/src/started-transition.js';
+import { successorStartedFixture } from '../../../paper-engine/test/successor-started-fixture.js';
 import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
 import {
   startFixtureConnection,
@@ -10,6 +12,73 @@ import {
   startFixtureSql,
   startIo,
 } from './paper-execution-start.js';
+
+function deriveSuccessor(input: unknown) {
+  return startFixtureSql<{ effects: unknown }>(
+    'SELECT ctp_paper.derive_successor_execution_effects($1::jsonb) AS effects',
+    [JSON.stringify(input)],
+  );
+}
+
+function expectedDatabaseEffects(
+  expected: ReturnType<typeof calculatePaperSuccessorStartedTransition>,
+) {
+  const { calculation } = expected.execution;
+  const { status, reason, eligibleAfter, triggeredAt, quantity, fills } =
+    calculation.ledger.execution.executions[0]!;
+  return {
+    order: expected.order,
+    reservation: expected.reservation,
+    state: expected.state,
+    fills: calculation.fills,
+    holdChanges: expected.holdChanges,
+    execution: {
+      status,
+      reason,
+      eligibleAfter,
+      triggeredAt,
+      quantity,
+      fills,
+      frame: calculation.ledger.execution.frame,
+    },
+  };
+}
+
+it.each([
+  'full fill',
+  'multiple price levels',
+  'partial fill',
+  'latency wait',
+  'unsequenced book',
+] as const)(
+  'phase13 successor execution source derives equivalent accounting for %s',
+  async (scenario) => {
+    const { input } = successorStartedFixture(scenario !== 'unsequenced book');
+    if (scenario === 'multiple price levels')
+      input.frame.book.asks[0]!.quantity = parseDecimal('0.2');
+    if (scenario === 'partial fill') input.frame.trade.quantity = parseDecimal('0.2');
+    if (scenario === 'latency wait') {
+      input.frame.book.receivedAt--;
+      input.frame.trade.receivedAt--;
+      input.frame.book.exchangeTime = input.frame.book.receivedAt;
+      input.frame.trade.exchangeTime = input.frame.trade.receivedAt;
+    }
+    const expected = calculatePaperSuccessorStartedTransition(input);
+    if (scenario === 'multiple price levels')
+      expect(expected.execution.calculation.fills).toHaveLength(2);
+    const { rows } = await deriveSuccessor(input);
+    expect(rows).toEqual([{ effects: expectedDatabaseEffects(expected) }]);
+  },
+);
+
+it('phase13 successor execution source rejects altered history and regressed native sequences', async () => {
+  const { input } = successorStartedFixture();
+  const altered = structuredClone(input);
+  altered.portfolio.pending = [];
+  await expect(deriveSuccessor(altered)).rejects.toThrow('PAPER_SUCCESSOR_EFFECTS_HISTORY');
+  input.frame.book.sourceSequence = '9007199254740995';
+  await expect(deriveSuccessor(input)).rejects.toThrow('PAPER_SUCCESSOR_EFFECTS_LIQUIDITY');
+});
 
 const actor = () =>
   new Client({ connectionString: startFixtureConnection(), statement_timeout: 2000 });
@@ -109,6 +178,7 @@ it('phase13 successor execution source reconstructs current inputs without chang
     };
     const reply = (await rpc(db, tenantId, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ')) as {
       input: unknown;
+      effects: unknown;
     };
     expect(reply).toMatchObject({
       kind: 'PAPER_SUCCESSOR_EXECUTION_SOURCE',
@@ -118,7 +188,8 @@ it('phase13 successor execution source reconstructs current inputs without chang
         reservation: { id: receipt.reservationId, status: 'ACTIVE' },
       },
     });
-    expect(calculatePaperSuccessorStartedTransition(reply.input)).toMatchObject({
+    const expected = calculatePaperSuccessorStartedTransition(reply.input);
+    expect(expected).toMatchObject({
       kind: 'PAPER_SUCCESSOR_STARTED_TRANSITION_CALCULATION',
       order: {
         orderId: receipt.orderId,
@@ -129,6 +200,7 @@ it('phase13 successor execution source reconstructs current inputs without chang
       reservation: { status: 'ACTIVE' },
       holdChanges: [],
     });
+    expect(reply.effects).toEqual(expectedDatabaseEffects(expected));
     expect(await storedEffects(tenantId)).toEqual(pending[0].value);
   } finally {
     await db.end();
@@ -214,11 +286,12 @@ it('phase13 successor execution source rejects caller-supplied effects and write
     await expect(source(randomUUID(), selector)).rejects.toThrow('PAPER_ADMISSION_SCOPE');
     const { rows } = await startFixtureSql(`SELECT
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_source(jsonb)','EXECUTE') helper,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.derive_successor_execution_effects(jsonb)','EXECUTE') effects,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.record_postexecution_start_origin()','EXECUTE') origin_writer,
       has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_start_origin','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') origin_table,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') reconcile`);
     expect(rows).toEqual([
-      { helper: false, origin_writer: false, origin_table: false, reconcile: true },
+      { helper: false, effects: false, origin_writer: false, origin_table: false, reconcile: true },
     ]);
   } finally {
     await port.close();
