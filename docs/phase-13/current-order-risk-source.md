@@ -437,16 +437,21 @@ database. The request contains only the durable selector. The operation
 requires a separately committed START request and its exact saved START.
 NOT_SENT and both UNKNOWN journals block the operation under the tenant lock.
 
+An insert trigger records the full ID of the outer PostgreSQL transaction
+alongside the new START event. The source requires that record and rejects
+the transaction that wrote it, including when START ran below a released
+savepoint. Rolling back START also rolls back the record. Historical STARTs
+without a record stay available through the existing reconciliation RPC.
+
 The read rechecks current Risk with the locked market, policy, runtime and
 UTC loss evidence. It reconstructs the sealed predecessor input, the current
 Portfolio, the original debit and live watermark, and both the original
 certificate market and current unused native trade. It rejects a trade
 already allocated by the predecessor writer. The result contains a deadline
 and inputs for the pure calculation. It conveys no allocation or financial
-authority. The atomic writer still must own liquidity and effects in its
-own transaction. It must enforce earlier COMMIT for the START itself, in
-addition to the request's existing transaction fence. The diagnostic is
-outside the deployed migration chain.
+authority. The atomic writer still must check both transaction boundaries
+and commit liquidity and effects together. The diagnostic is outside the
+deployed migration chain.
 
 ## Acceptance boundary
 

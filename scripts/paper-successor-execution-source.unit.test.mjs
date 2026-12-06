@@ -19,7 +19,7 @@ it('keeps the 78-migration prefix intact while developing the successor executio
   ).toBe('04e76f422051f8d7daa7747f9ef02e51a8aef0f4f37a569eaacc8e01f65ab6f3');
 });
 
-it('preserves the existing read routes and installs no mutation or new grant', () => {
+it('preserves the existing RPCs and writes only START transaction provenance', () => {
   const migration = readFileSync(source, 'utf8').replaceAll('\r\n', '\n');
   const readRpc =
     /^CREATE OR REPLACE FUNCTION ctp_paper\.reconcile_admission\(p jsonb\)[\s\S]+?^END \$\$;/mu;
@@ -33,8 +33,12 @@ it('preserves the existing read routes and installs no mutation or new grant', (
     'REVOKE ALL ON FUNCTION ctp_paper.successor_execution_source(jsonb) FROM PUBLIC,ctp_paper_risk_admission;',
   );
   expect(migration.match(/^(?:BEGIN|COMMIT);$/gmu)).toEqual(['BEGIN;', 'COMMIT;']);
-  expect(migration).not.toMatch(
-    /^\s*(?:INSERT INTO|UPDATE|DELETE FROM|TRUNCATE|DROP|ALTER|GRANT|CREATE TABLE|CREATE TRIGGER)\b/imu,
-  );
+  expect(migration.match(/^\s*INSERT INTO \S+/gmu)?.map((line) => line.trim())).toEqual([
+    'INSERT INTO ctp_paper.postexecution_start_origin(tenant_id,event_id,transaction_id)',
+  ]);
+  expect(migration.match(/^CREATE TABLE \S+/gmu)).toEqual([
+    'CREATE TABLE ctp_paper.postexecution_start_origin',
+  ]);
+  expect(migration).not.toMatch(/^\s*(?:UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu);
   expect(migration).not.toContain('FUNCTION ctp_paper.evaluate_and_reserve(');
 });

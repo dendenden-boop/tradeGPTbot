@@ -1,5 +1,31 @@
 # PHASE 13 verification
 
+## Independent START commit for successor execution — 6 December 2026
+
+Starting HEAD `76ea59a32da2be7af5658163374ebb45c0a07a2c`. The 29-case
+targeted baseline passed. PostgreSQL 17.11 reproduced an eligible source
+reply after `RELEASE SAVEPOINT` inside the still-open START transaction.
+
+The isolated diagnostic now records the outer transaction ID alongside
+the exact START event. The source checks this record before current Risk
+and rejects its own transaction. The existing START request and replay
+routes continue to use their original contracts. The provenance table and
+trigger are private to the database owner and are outside the published
+78-migration chain.
+
+The final native run passed all six diagnostic cases under PostgreSQL 17.11
+with `fsync=on`. The regression rejects START from the same outer
+transaction and confirms that ROLLBACK removes both START and its provenance
+while retaining the earlier request. The earlier full runs encountered
+evidence-age expiry in their fixtures. The final run opens the restricted
+port before preparing market evidence and uses the original deadlines.
+All 29 targeted unit checks, formatting, docs, scoped lint and TypeScript
+passed. Server-log SHA-256
+`4d8f4fe98a1ec0e44afc50d002c9639f5e7c0fdf83922ce14ad447cafa5485c9`.
+
+PHASE 13 remains IN_PROGRESS. The atomic allocation and financial writer,
+its recovery, and independent GitHub CI remain acceptance work.
+
 ## Native source for the direct successor calculation — 4 December 2026
 
 Starting HEAD `57bed447adf66be4fd29477d57b4bee8362fc55b`. The 117-case

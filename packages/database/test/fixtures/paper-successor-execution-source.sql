@@ -2,6 +2,34 @@ BEGIN;
 
 -- Native diagnostic installed by the isolated database owner on top of 78.
 -- The preview neither allocates the trade nor records execution effects.
+CREATE TABLE ctp_paper.postexecution_start_origin (
+ tenant_id uuid NOT NULL, event_id uuid NOT NULL, transaction_id xid8 NOT NULL,
+ PRIMARY KEY(tenant_id,event_id),
+ FOREIGN KEY(tenant_id,event_id) REFERENCES ctp_paper.postexecution_start_journal(tenant_id,event_id)
+);
+ALTER TABLE ctp_paper.postexecution_start_origin ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ctp_paper.postexecution_start_origin FORCE ROW LEVEL SECURITY;
+CREATE POLICY postexecution_start_origin_tenant ON ctp_paper.postexecution_start_origin
+ USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+ WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+CREATE TRIGGER postexecution_start_origin_immutable BEFORE UPDATE OR DELETE ON ctp_paper.postexecution_start_origin
+ FOR EACH ROW EXECUTE FUNCTION public.ctp_immutable_row();
+CREATE TRIGGER postexecution_start_origin_no_truncate BEFORE TRUNCATE ON ctp_paper.postexecution_start_origin
+ FOR EACH STATEMENT EXECUTE FUNCTION public.ctp_immutable_row();
+REVOKE ALL ON ctp_paper.postexecution_start_origin FROM PUBLIC,ctp_paper_risk_admission;
+
+CREATE FUNCTION ctp_paper.record_postexecution_start_origin() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+ -- Store the top-level xid even when START runs inside a savepoint.
+ INSERT INTO ctp_paper.postexecution_start_origin(tenant_id,event_id,transaction_id)
+ VALUES(NEW.tenant_id,NEW.event_id,pg_current_xact_id());
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION ctp_paper.record_postexecution_start_origin() FROM PUBLIC,ctp_paper_risk_admission;
+CREATE TRIGGER record_postexecution_start_origin AFTER INSERT ON ctp_paper.postexecution_start_journal
+ FOR EACH ROW EXECUTE FUNCTION ctp_paper.record_postexecution_start_origin();
+
 CREATE FUNCTION ctp_paper.successor_execution_source(p jsonb) RETURNS jsonb
  LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
 DECLARE
@@ -12,7 +40,7 @@ DECLARE
  facts jsonb; proof jsonb; basis jsonb; receipt jsonb; history jsonb;
  configuration jsonb; original jsonb; original_snapshot jsonb; original_trade jsonb;
  snapshot jsonb; trade jsonb; frame jsonb; portfolio jsonb; watermark jsonb; input jsonb;
- native bytea; evaluated_at bigint; valid_until bigint;
+ native bytea; evaluated_at bigint; valid_until bigint; start_xid xid8;
 BEGIN
  IF ctp_paper.valid_admission_runtime() IS NOT TRUE THEN RAISE EXCEPTION 'PAPER_ADMISSION_ROLE_UNSAFE'; END IF;
  IF NOT coalesce(ctp_market.snapshot_keys(p,ARRAY['kind','key','preparationKey','source','target','startKey']),false)
@@ -41,6 +69,11 @@ BEGIN
   OR NOT EXISTS(SELECT 1 FROM ctp_paper.postexecution_start_request q WHERE q.tenant_id=t AND q.start_key=request_key
    AND q.attempt_id=attempt AND q.request=semantic_request AND q.request_xid IS DISTINCT FROM pg_current_xact_id_if_assigned())
  THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EXECUTION_START_REQUIRED'; END IF;
+
+ SELECT transaction_id INTO start_xid FROM ctp_paper.postexecution_start_origin
+  WHERE tenant_id=t AND event_id=saved.event_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EXECUTION_START_ORIGIN_REQUIRED'; END IF;
+ IF start_xid=pg_current_xact_id_if_assigned() THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EXECUTION_START_UNCOMMITTED'; END IF;
 
  -- The existing capture locks market and account/book rows in the accepted
  -- order. Recompute Risk with the current evidence while those locks are held.

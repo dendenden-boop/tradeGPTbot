@@ -14,16 +14,21 @@ import {
 const actor = () =>
   new Client({ connectionString: startFixtureConnection(), statement_timeout: 2000 });
 
-async function rpc(db: Client, tenantId: string, selector: object, kind: string, write = false) {
-  await db.query('BEGIN');
+async function call(db: Client, tenantId: string, selector: object, kind: string, write: boolean) {
   const query = write ? 'evaluate_and_reserve' : 'reconcile_admission';
   const { rows } = await db.query<{ result: unknown }>(
     `WITH scope AS MATERIALIZED (SELECT set_config('app.tenant_id',$1,true))
      SELECT ctp_paper.${query}($2::jsonb) AS result FROM scope`,
     [tenantId, JSON.stringify({ ...selector, kind })],
   );
-  await db.query('COMMIT');
   return rows[0]?.result;
+}
+
+async function rpc(db: Client, tenantId: string, selector: object, kind: string, write = false) {
+  await db.query('BEGIN');
+  const result = await call(db, tenantId, selector, kind, write);
+  await db.query('COMMIT');
+  return result;
 }
 
 async function source(tenantId: string, selector: object, write = false) {
@@ -54,15 +59,15 @@ async function storedEffects(tenantId: string) {
 }
 
 async function prepare() {
-  const { f, request } = await currentOrderTargetReady();
-  const reserve = { key: randomUUID(), source: request.source, target: request.target };
-  const prepared = { ...reserve, preparationKey: randomUUID() };
-  const selector = { ...prepared, startKey: randomUUID() };
   const port = await createPostgresPaperPostexecutionReservation({
     connectionString: startFixtureConnection(),
     environment: 'test',
   });
   try {
+    const { f, request } = await currentOrderTargetReady();
+    const reserve = { key: randomUUID(), source: request.source, target: request.target };
+    const prepared = { ...reserve, preparationKey: randomUUID() };
+    const selector = { ...prepared, startKey: randomUUID() };
     const reservation = await port.reserve(reserve, startIo());
     await port.prepareReservedSuccessor(prepared, startIo());
     return { port, selector, reservation, tenantId: f.c.owner.tenantId };
@@ -147,6 +152,42 @@ it('phase13 successor execution source requires the independent request and dura
   }
 });
 
+it('phase13 successor execution source requires START to commit outside its own transaction', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { f, request } = await currentOrderTargetReady();
+    const tenantId = f.c.owner.tenantId;
+    const reserve = { key: randomUUID(), source: request.source, target: request.target };
+    const prepared = { ...reserve, preparationKey: randomUUID() };
+    const selector = { ...prepared, startKey: randomUUID() };
+    await rpc(db, tenantId, reserve, 'PAPER_POSTEXECUTION_RESERVE', true);
+    await rpc(db, tenantId, prepared, 'PAPER_POSTEXECUTION_PREPARE', true);
+    await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START_REQUEST', true);
+
+    await db.query('BEGIN');
+    await db.query('SAVEPOINT start_write');
+    expect(await call(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)).toMatchObject({
+      kind: 'STARTED',
+    });
+    await db.query('RELEASE SAVEPOINT start_write');
+    await expect(
+      call(db, tenantId, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ', false),
+    ).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_START_UNCOMMITTED');
+    await db.query('ROLLBACK');
+    expect(
+      await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START_REQUEST_READ'),
+    ).toMatchObject({ kind: 'REPLAYED', start: { kind: 'MISSING' } });
+    const { rows } = await startFixtureSql(
+      'SELECT count(*)::int AS origins FROM ctp_paper.postexecution_start_origin WHERE tenant_id=$1',
+      [tenantId],
+    );
+    expect(rows).toEqual([{ origins: 0 }]);
+  } finally {
+    await db.end();
+  }
+});
+
 it('phase13 successor execution source rejects an AFTER_START ambiguity despite the exact historical START', async () => {
   const { port, selector, tenantId } = await prepare();
   try {
@@ -173,8 +214,12 @@ it('phase13 successor execution source rejects caller-supplied effects and write
     await expect(source(randomUUID(), selector)).rejects.toThrow('PAPER_ADMISSION_SCOPE');
     const { rows } = await startFixtureSql(`SELECT
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_source(jsonb)','EXECUTE') helper,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.record_postexecution_start_origin()','EXECUTE') origin_writer,
+      has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_start_origin','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') origin_table,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') reconcile`);
-    expect(rows).toEqual([{ helper: false, reconcile: true }]);
+    expect(rows).toEqual([
+      { helper: false, origin_writer: false, origin_table: false, reconcile: true },
+    ]);
   } finally {
     await port.close();
   }
