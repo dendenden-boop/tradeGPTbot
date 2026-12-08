@@ -81,12 +81,17 @@ leave the trade unallocated. The [isolated successor writer](current-order-risk-
 must use the existing accounting trigger, preserve the predecessor receipt,
 and recover the exact committed successor from a fresh connection after a
 lost COMMIT reply. Its scope is one eligible Spot BUY on one direct successor.
-The deployed migration chain and dispatch capabilities remain unchanged.
+The isolated writer changes no deployed dispatch capability.
 
 The private TypeScript port must bind the durable selector and verify SQL
 effects before COMMIT. It must distinguish a waiting write from a missing
 reconciliation result and recover an uncertain COMMIT through the read RPC.
 Replay retains the original execution clock and current SQL authorization.
+
+Migration 79 must record the PostgreSQL transaction for a newly committed
+START. It must preserve existing journal rows and RPC definitions and leave
+old STARTs without inferred provenance. The storage and trigger stay private
+to the migration owner. The scope does not include installing an execution RPC.
 
 ## Historical restricted-owner acceptance checkpoint
 

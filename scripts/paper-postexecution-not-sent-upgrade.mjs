@@ -42,8 +42,12 @@ async function verifyStartGuard(db) {
   assert.deepEqual(rows, [{ tgtype: 7, tgenabled: 'O', routine: guard }]);
 }
 
-export async function verifyPaperPostexecutionStopStorage(db, nonBypass) {
-  await verifySuccessorJournalStorage(db, stopJournal, nonBypass);
+export async function verifyPaperPostexecutionStopStorage(db, nonBypass, extraTriggers = []) {
+  await verifySuccessorJournalStorage(
+    db,
+    { ...stopJournal, extraTriggers: [...stopJournal.extraTriggers, ...extraTriggers] },
+    nonBypass,
+  );
   await verifyStartGuard(db);
 }
 

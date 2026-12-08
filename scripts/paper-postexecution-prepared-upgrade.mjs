@@ -54,7 +54,7 @@ export async function verifySuccessorJournalStorage(db, journal, nonBypass) {
      WHERE tgrelid=$1::regclass AND NOT tgisinternal ORDER BY tgname`,
     [table],
   );
-  assert.deepEqual(triggers, [
+  const expectedTriggers = [
     ...(journal.extraTriggers ?? []),
     {
       tgname: journal.triggerPrefix + '_immutable',
@@ -68,7 +68,8 @@ export async function verifySuccessorJournalStorage(db, journal, nonBypass) {
       tgenabled: 'O',
       routine: 'ctp_immutable_row()',
     },
-  ]);
+  ].sort((a, b) => (a.tgname < b.tgname ? -1 : Number(a.tgname > b.tgname)));
+  assert.deepEqual(triggers, expectedTriggers);
   const { rows: functions } = await db.query(
     `SELECT p.proname,p.proowner::text owner,p.prosecdef,p.proconfig,
      has_function_privilege('ctp_paper_risk_admission',p.oid,'EXECUTE') runtime_access,

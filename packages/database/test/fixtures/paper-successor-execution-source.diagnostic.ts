@@ -312,16 +312,75 @@ async function readyToFillSuccessor(db: Client, captureBefore = false) {
   if (preparation[0].status === 'rejected') throw preparation[0].reason;
   if (preparation[1].status === 'rejected') throw preparation[1].reason;
   await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START_REQUEST', true);
-  const started = (await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)) as {
-    state: { startedAt: number };
+  await db.query('BEGIN');
+  const started = (await call(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)) as {
+    state: { startedAt: number; lastEvent: { id: string } };
   };
+  const { rows: transaction } = await db.query<{ xid: string }>(
+    'SELECT pg_current_xact_id_if_assigned()::text AS xid',
+  );
+  const xid = transaction[0]!.xid;
+  await db.query('COMMIT');
   await waitForFixtureClock(
     started.state.startedAt + f.c.model.latencyMs + f.c.model.latencyJitterMs,
     startIo(),
   );
   await market.value();
-  return { tenantId, selector, previous: f.request, before: preparation[1].value, started };
+  return { tenantId, selector, previous: f.request, before: preparation[1].value, started, xid };
 }
+
+it('phase13 START origin upgrade seed commits a real START on migration 78', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { rows } = await startFixtureSql(
+      "SELECT to_regclass('ctp_paper.postexecution_start_origin') IS NULL AS before_upgrade",
+    );
+    expect(rows).toEqual([{ before_upgrade: true }]);
+    const { started, tenantId, selector } = await readyToFillSuccessor(db);
+    expect(started.state).toMatchObject({ phase: 'STARTED' });
+    expect(await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_STARTED_READ')).toMatchObject({
+      kind: 'REPLAYED',
+      state: started.state,
+    });
+  } finally {
+    await db.end();
+  }
+});
+
+async function readStartOrigin(tenantId: string) {
+  return (
+    await startFixtureSql<{ event_id: string; start_xid: string; request_xid: string }>(
+      `SELECT o.event_id::text AS event_id,o.transaction_id::text AS start_xid,
+        r.request_xid::text AS request_xid
+       FROM ctp_paper.postexecution_start_origin o
+       JOIN ctp_paper.postexecution_start_journal s USING (tenant_id,event_id)
+       JOIN ctp_paper.postexecution_start_request r USING (tenant_id,start_key)
+       WHERE o.tenant_id=$1`,
+      [tenantId],
+    )
+  ).rows;
+}
+
+it('phase13 START origin records the committed transaction without successor execution', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { started, tenantId, xid } = await readyToFillSuccessor(db);
+    const origins = await readStartOrigin(tenantId);
+    expect(origins).toHaveLength(1);
+    expect(origins[0]).toMatchObject({ event_id: started.state.lastEvent.id, start_xid: xid });
+    expect(origins[0]!.request_xid).toMatch(/^\d+$/u);
+    expect(origins[0]!.request_xid).not.toBe(xid);
+    const { rows } = await startFixtureSql(
+      'SELECT count(*)::int AS count FROM ctp_paper.execution_commit WHERE tenant_id=$1',
+      [tenantId],
+    );
+    expect(rows).toEqual([{ count: 1 }]);
+  } finally {
+    await db.end();
+  }
+});
 
 it('phase13 successor execution source rolls back a liquidity claim without its financial effects', async () => {
   const db = actor();
@@ -372,7 +431,7 @@ it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
     const recovery = await open();
     try {
       await db.connect();
-      const { tenantId, selector, previous } = await readyToFillSuccessor(db);
+      const { tenantId, selector, previous, started, xid } = await readyToFillSuccessor(db);
       const request: PaperSuccessorExecutionRequest = {
         ...selector,
         kind: 'PAPER_SUCCESSOR_EXECUTION_COMMIT',
@@ -439,6 +498,11 @@ it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
         [tenantId, selector.target.orderId],
       );
       expect(rows).toEqual([{ allocations: 2, fills: 1, revisions: 2 }]);
+      const origins = await readStartOrigin(tenantId);
+      expect(origins).toHaveLength(1);
+      expect(origins[0]).toMatchObject({ event_id: started.state.lastEvent.id, start_xid: xid });
+      expect(origins[0]!.request_xid).toMatch(/^\d+$/u);
+      expect(origins[0]!.request_xid).not.toBe(xid);
     } finally {
       await Promise.all([db.end(), reader.end(), writer.close(), recovery.close(), proxy?.close()]);
     }

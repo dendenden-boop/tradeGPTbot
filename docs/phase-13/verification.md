@@ -1,5 +1,55 @@
 # PHASE 13 verification
 
+## Migration 79 records the START transaction — 8 December 2026
+
+Starting HEAD `baefd41c329b0e6270d7b1949250022d379ebd27`. Two RED checks
+reproduced the absent migration on the intact 78-migration prefix. Report
+SHA-256 `e849433002aa384410b38018c1470d7029ae23b10084c2004d478eafc1e27c63`.
+
+The [additive migration](../../packages/database/prisma/migrations/202612080001_paper_postexecution_start_origin/migration.sql)
+records the top-level PostgreSQL transaction ID of each new START in a
+tenant-fenced immutable journal. Existing STARTs receive no journal rows.
+The migration installs no execution RPC, accounting writer, or authority
+grant. Both existing RPC definitions and their permissions stay intact.
+
+Native Windows PostgreSQL 17.11 ran with `fsync=on`. The non-bypass owner
+upgraded migration 78 after a genuine START had committed. Upgrade and
+redeploy preserved the existing rows and routines and left the new journal
+empty. All 15 successor diagnostic cases then passed. For a new START the
+stored transaction ID matched PostgreSQL's assigned ID and differed from
+the committed request's ID. Rolling back the outer transaction after a START
+recorded below a savepoint left no provenance row. The two writer tests still
+covered a normal COMMIT and loss of its reply through the explicitly
+installed diagnostic RPCs.
+
+A fresh database deployed all 79 migrations under the non-bypass owner.
+The final storage check required the precise START, NOT_SENT, UNKNOWN and
+provenance trigger catalogs. The reset verifier now uses the same exact
+catalogs, including the retained migration-78 fences. The historical harness
+review reverses the new changes back to the exact migration-78 harness.
+The native report and server log SHA-256 values are
+`a5d89df8dc689a0e1cd2f2928aadd940d5c875fd071b93e4e4a5e33db3b1c9a2` and
+`f2ade1cb18323d8b034a4f7a392d5ae71e1e1fb88e609322736afcb2ff657bee`.
+
+The restart probe recorded one new START and retained one historical START
+without provenance. After a physical PostgreSQL stop and restart, both
+journal states matched their saved values with `fsync=on`. The initial
+restart attempt reached a writer-case time limit before restart. The
+provenance-only test then passed with the same deadlines. Its report and
+server-log SHA-256 values are
+`e4a1e174a0b442110fd6586a16b6d2df515ea66ebb89d3ec9f2b8eb59edc536d` and
+`01f399f0636cf96d095c5de64330f63af8d9b99fe48c2cee64c2453871a1d3d1`.
+
+The targeted regression passed 3,022 unit cases, including historical
+harness reconstruction, role isolation, and writer-owner artifacts. An
+HTTP run reached the existing ten-second Fastify test limit. The same HTTP
+suite ran separately with the original limit and passed all 41 cases.
+
+PHASE 13 remains IN_PROGRESS. Independent CI and its physical reset and
+compiled restart evidence remain open. Successor execution remains isolated
+from deployed dispatch. PAPER/LIVE financial dispatch and positive native
+collateral credit remain disabled.
+
 ## Private successor execution port — 8 December 2026
 
 Starting HEAD `021576c6968a5664752c79bf10a78879397b8725`. The contract test

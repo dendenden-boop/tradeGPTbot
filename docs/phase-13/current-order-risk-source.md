@@ -442,6 +442,10 @@ alongside the new START event. The source requires that record and rejects
 the transaction that wrote it, including when START ran below a released
 savepoint. Rolling back START also rolls back the record. Historical STARTs
 without a record stay available through the existing reconciliation RPC.
+Migration 79 moves this journal and its insert trigger into the deployed
+schema. The isolated diagnostic reads the migrated journal. Existing STARTs
+retain their historical read behavior and lack the provenance required for
+execution. The migration installs no new RPC.
 
 The read rechecks current Risk with the locked market, policy, runtime and
 UTC loss evidence. It reconstructs the sealed predecessor input, the current
@@ -504,9 +508,10 @@ response returns an uncertain error. The separate read can recover the original
 receipt after the market evidence expires without repeating the write.
 
 This fixture covers one eligible fill path. The port has no package export or
-dispatch registration. Production migration, continuation after partial fills,
-and independent CI remain acceptance work. PAPER/LIVE financial dispatch and
-positive native collateral credit remain disabled.
+dispatch registration. The SQL execution route remains test-only. Its
+production migration, continuation after partial fills, and independent CI
+remain acceptance work. PAPER/LIVE financial dispatch and positive native
+collateral credit remain disabled.
 
 ## Acceptance boundary
 

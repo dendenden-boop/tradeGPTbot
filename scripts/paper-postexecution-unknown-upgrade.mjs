@@ -68,8 +68,12 @@ async function verifyDeferredCause(db) {
   assert.deepEqual(rows, [{ tgdeferrable: true, tginitdeferred: true }]);
 }
 
-export async function verifyPaperPostexecutionUnknownStorage(db, nonBypass) {
-  await verifySuccessorJournalStorage(db, journal, nonBypass);
+export async function verifyPaperPostexecutionUnknownStorage(db, nonBypass, extraTriggers = []) {
+  await verifySuccessorJournalStorage(
+    db,
+    { ...journal, extraTriggers: [...journal.extraTriggers, ...extraTriggers] },
+    nonBypass,
+  );
   await verifyDeferredCause(db);
 }
 

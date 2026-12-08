@@ -15,17 +15,14 @@ import {
 } from './paper-postexecution-prepared-upgrade.mjs';
 import {
   verifyCompiledPaperPostexecutionStartUpgrade,
-  verifyPaperPostexecutionStartStorage,
   verifyPaperPostexecutionStartUpgrade,
 } from './paper-postexecution-start-upgrade.mjs';
 import {
   verifyCompiledPaperPostexecutionStopUpgrade,
-  verifyPaperPostexecutionStopStorage,
   verifyPaperPostexecutionStopUpgrade,
 } from './paper-postexecution-not-sent-upgrade.mjs';
 import {
   verifyCompiledPaperPostexecutionUnknownUpgrade,
-  verifyPaperPostexecutionUnknownStorage,
   verifyPaperPostexecutionUnknownUpgrade,
 } from './paper-postexecution-unknown-upgrade.mjs';
 import {
@@ -33,6 +30,10 @@ import {
   verifyPaperPostexecutionStartAmbiguityStorage,
   verifyPaperPostexecutionStartAmbiguityUpgrade,
 } from './paper-postexecution-start-ambiguity-upgrade.mjs';
+import {
+  verifyPaperPostexecutionStartOriginReset,
+  verifyPaperPostexecutionStartOriginUpgrade,
+} from './paper-postexecution-start-origin-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -281,6 +282,7 @@ const expectedMigrations = [
   '202611300001_paper_postexecution_not_sent',
   '202611300002_paper_postexecution_unknown',
   '202612030001_paper_postexecution_start_ambiguity',
+  '202612080001_paper_postexecution_start_origin',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -5073,6 +5075,17 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     );
   }
 
+  const beforeStartOrigin = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[78]),
+    path.join(paperMigrations, expectedMigrations[78]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -5168,6 +5181,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       paperPostexecutionStopCompiled: postexecutionStopCompiled,
       paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
       paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
+      paperPostexecutionStartOriginUpgradePreserved: true,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5639,10 +5653,8 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(admissionReset, false);
   await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
-  await verifyPaperPostexecutionStartStorage(admissionReset, false, true);
-  await verifyPaperPostexecutionStopStorage(admissionReset, false);
-  await verifyPaperPostexecutionUnknownStorage(admissionReset, false);
   await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
+  await verifyPaperPostexecutionStartOriginReset(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5879,6 +5891,8 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionStopCompiled: postexecutionStopCompiled,
     paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
     paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
+    paperPostexecutionStartOriginUpgradePreserved: true,
+    paperPostexecutionStartOriginResetValidated: true,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5953,10 +5967,8 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(reset, false);
   await verifyPaperPostexecutionPreparedStorage(reset, false);
-  await verifyPaperPostexecutionStartStorage(reset, false, true);
-  await verifyPaperPostexecutionStopStorage(reset, false);
-  await verifyPaperPostexecutionUnknownStorage(reset, false);
   await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
+  await verifyPaperPostexecutionStartOriginReset(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET
