@@ -1,5 +1,48 @@
 # PHASE 13 verification
 
+## Private successor execution port — 8 December 2026
+
+Starting HEAD `021576c6968a5664752c79bf10a78879397b8725`. The contract test
+first failed to load the absent private adapter. RED report SHA-256
+`9de9ed10fd4defc87ff3dfacf87b715d118e48787bf81250a812903fb90dad43`.
+
+The port uses the fixed admission write and reconciliation RPCs. The isolated
+SQL fixture returns the exact stored selector with authorization epochs
+omitted. Before COMMIT the port verifies the two order bindings, recomputes
+the effects at the original execution clock, and checks the receipt and
+accounting identifiers. The contract rejects supplied effects, rolls back
+mismatched content, distinguishes waiting from missing, and requires explicit
+reconciliation after an uncertain COMMIT.
+
+The first full native diagnostic hit evidence expiry. Its rerun also hit the
+existing two-second SQL statement limit, including inside repeated deferred
+book validation. Those failures occurred before COMMIT. The focused
+PostgreSQL run passed both writer cases with the existing limits. It verified
+the acknowledged receipt and a real lost COMMIT reply recovered through the
+port on a fresh connection. Report SHA-256
+`c821aa7cd4bf12051cee312a89fccde8b8f9e4a366546d4e5bc76998e919128e`.
+
+The `AFTER_START` case now establishes the independent request and START
+with the same restricted PostgreSQL actor in separate transactions. It still
+uses the existing port to record UNKNOWN and verify the exact historical
+START afterwards. It verifies that the execution source rejects the attempt
+with fresh market data present. No timing limits changed.
+
+The final Windows PostgreSQL 17.11 diagnostic passed all 15 selected cases
+with `fsync=on` and all 78 published migrations. The report and server log
+SHA-256 values are
+`aeba6204f680cf893fcb6d0738d1fb8c5664ea86d540064f58463565e9774b7b` and
+`bc11fb9cfd200bcfb27296f13e850f5506323728710a81424505d2d59ea68bb4`.
+The Paper Engine, Portfolio and preservation regression passed 2,887 unit
+cases, and all 41 HTTP tests passed. The accepted owner-input fingerprint and
+published migrations match the starting checkpoint.
+
+PHASE 13 remains IN_PROGRESS. The port uses the SQL fixture in isolated
+PostgreSQL and has no public dispatch registration. Production migration and
+independent GitHub CI remain open. The shared Windows dependency installation
+still blocks the broader unit gate described below. PAPER/LIVE financial
+dispatch and positive native collateral credit remain disabled.
+
 ## Atomic execution for one direct PAPER successor — 8 December 2026
 
 Starting HEAD `7848d2537ca333a4dc99ffb573848b4eb55204a8`. The native RED case

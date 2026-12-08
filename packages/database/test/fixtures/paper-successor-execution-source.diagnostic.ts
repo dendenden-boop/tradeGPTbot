@@ -4,6 +4,10 @@ import { expect, it } from 'vitest';
 import { parseDecimal } from '@ctp/exchange-core';
 import { paperRuntimeDependencies, type PaperRuntimePublication } from '@ctp/paper-engine/runtime';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
+import {
+  createPostgresPaperSuccessorExecutionCommitter,
+  type PaperSuccessorExecutionRequest,
+} from '../../../paper-engine/src/postgres-successor-execution-commit.js';
 import { calculatePaperSuccessorStartedTransition } from '../../../paper-engine/src/started-transition.js';
 import { successorStartedFixture } from '../../../paper-engine/test/successor-started-fixture.js';
 import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
@@ -316,7 +320,7 @@ async function readyToFillSuccessor(db: Client, captureBefore = false) {
     startIo(),
   );
   await market.value();
-  return { tenantId, selector, previous: f.request, before: preparation[1].value };
+  return { tenantId, selector, previous: f.request, before: preparation[1].value, started };
 }
 
 it('phase13 successor execution source rolls back a liquidity claim without its financial effects', async () => {
@@ -360,35 +364,43 @@ it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
       outcome === 'lost COMMIT reply'
         ? await registryCommitProxy(startFixtureConnection(), 'PAPER_ADMISSION')
         : undefined;
-    const db = actor(proxy?.connectionString);
+    const db = actor();
     const reader = actor();
-    const connectionErrors: string[] = [];
-    db.on('error', (error: Error) => connectionErrors.push(error.message));
+    const open = (connectionString = startFixtureConnection()) =>
+      createPostgresPaperSuccessorExecutionCommitter({ connectionString, environment: 'test' });
+    const writer = await open(proxy?.connectionString);
+    const recovery = await open();
     try {
       await db.connect();
       const { tenantId, selector, previous } = await readyToFillSuccessor(db);
-      const request = { ...selector, executionKey: randomUUID() };
+      const request: PaperSuccessorExecutionRequest = {
+        ...selector,
+        kind: 'PAPER_SUCCESSOR_EXECUTION_COMMIT',
+        executionKey: randomUUID(),
+      };
       proxy?.arm();
-      await db.query('BEGIN');
-      const committed = (await call(
-        db,
+      const pending = writer.execute(request, startIo());
+      if (proxy) {
+        await expect(pending).rejects.toThrow('PAPER_ADMISSION_UNCERTAIN');
+        expect(proxy.dropped()).toBe(1);
+      } else {
+        await expect(pending).resolves.toMatchObject({ kind: 'COMMITTED' });
+      }
+      const after = await storedEffects(tenantId);
+      const recovered = await recovery.read(request, startIo());
+      expect(recovered.kind).toBe('COMMITTED');
+      if (!proxy) expect(await pending).toEqual(recovered);
+      await reader.connect();
+      const committed = (await rpc(
+        reader,
         tenantId,
         request,
         'PAPER_SUCCESSOR_EXECUTION_COMMIT',
-        true,
       )) as {
         input: unknown;
         effects: unknown;
         receipt: { executionId: string; fillIds: string[]; ledgerTransactionIds: string[] };
       };
-      if (proxy) {
-        await expect(db.query('COMMIT')).rejects.toThrow(/Connection terminated/u);
-        expect(proxy.dropped()).toBe(1);
-        expect(connectionErrors).toEqual(['Connection terminated unexpectedly']);
-      } else {
-        await db.query('COMMIT');
-        expect(connectionErrors).toEqual([]);
-      }
       expect(committed).toMatchObject({
         kind: 'COMMITTED',
         receipt: {
@@ -402,12 +414,7 @@ it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
       );
       expect(committed.receipt.fillIds).toHaveLength(1);
       expect(committed.receipt.ledgerTransactionIds).toHaveLength(1);
-
-      await reader.connect();
-      const after = await storedEffects(tenantId);
-      expect(await rpc(reader, tenantId, request, 'PAPER_SUCCESSOR_EXECUTION_COMMIT')).toEqual(
-        committed,
-      );
+      expect(recovered).toEqual({ kind: 'COMMITTED', receipt: committed.receipt });
       expect(
         await rpc(reader, tenantId, request, 'PAPER_SUCCESSOR_EXECUTION_COMMIT', true),
       ).toEqual(committed);
@@ -433,7 +440,7 @@ it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
       );
       expect(rows).toEqual([{ allocations: 2, fills: 1, revisions: 2 }]);
     } finally {
-      await Promise.all([db.end(), reader.end(), proxy?.close()]);
+      await Promise.all([db.end(), reader.end(), writer.close(), recovery.close(), proxy?.close()]);
     }
   },
 );
@@ -492,18 +499,23 @@ it('phase13 successor execution source requires START to commit outside its own 
 });
 
 it('phase13 successor execution source rejects an AFTER_START ambiguity despite the exact historical START', async () => {
-  const { port, selector, tenantId } = await prepare();
+  const db = actor();
+  const port = await createPostgresPaperPostexecutionReservation({
+    connectionString: startFixtureConnection(),
+    environment: 'test',
+  });
   try {
-    await port.recordReservedSuccessorStartRequest(selector, startIo());
-    const started = await port.startReservedSuccessor(selector, startIo());
+    await db.connect();
+    const { selector, tenantId, started } = await readyToFillSuccessor(db);
+    expect(started.state).toMatchObject({ phase: 'STARTED' });
     await port.markReservedSuccessorUnknownAfterStart(
       { ...selector, unknownKey: randomUUID() },
       startIo(),
     );
-    expect(await port.readReservedSuccessorStart(selector, startIo())).toEqual(started);
+    expect(await port.readReservedSuccessorStart(selector, startIo())).toEqual(started.state);
     await expect(source(tenantId, selector)).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_BLOCKED');
   } finally {
-    await port.close();
+    await Promise.all([db.end(), port.close()]);
   }
 });
 

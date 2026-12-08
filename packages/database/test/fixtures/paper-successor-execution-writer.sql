@@ -440,9 +440,9 @@ BEGIN
  IF FOUND THEN
   IF existing.request IS DISTINCT FROM semantic THEN RAISE EXCEPTION 'PAPER_SUCCESSOR_EXECUTION_CONFLICT'; END IF;
  ELSE
-  IF read_only THEN RETURN jsonb_build_object('kind','MISSING'); END IF;
+  IF read_only THEN RETURN jsonb_build_object('kind','MISSING','selector',semantic->'successor'); END IF;
   claimed:=ctp_paper.stage_successor_execution(p||jsonb_build_object('kind','PAPER_SUCCESSOR_EXECUTION_STAGE'));
-  IF claimed->>'kind'='WAITING' THEN RETURN claimed; END IF;
+  IF claimed->>'kind'='WAITING' THEN RETURN claimed||jsonb_build_object('selector',semantic->'successor'); END IF;
   INSERT INTO ctp_paper.execution_commit(tenant_id,execution_key,request,authorization_epochs)
   VALUES(t,p->>'executionKey',semantic,origin->'authorization') RETURNING * INTO existing;
  END IF;
@@ -453,7 +453,8 @@ BEGIN
   -- validate the new accounting rows before the RPC can return a receipt.
   SET CONSTRAINTS ALL IMMEDIATE;
  END IF;
- RETURN jsonb_build_object('kind','COMMITTED','input',existing.input,'effects',existing.effects,'receipt',existing.receipt);
+ RETURN jsonb_build_object('kind','COMMITTED','selector',existing.request->'successor',
+  'input',existing.input,'effects',existing.effects,'receipt',existing.receipt);
 END $$;
 
 CREATE OR REPLACE FUNCTION ctp_paper.evaluate_and_reserve(p jsonb) RETURNS jsonb

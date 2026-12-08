@@ -494,10 +494,19 @@ selector for the same key fails. Following a lost COMMIT reply, the caller
 can use the read RPC on a fresh connection with the exact selector. The
 original pristine receipt remains readable after the successor commits.
 
-This fixture covers one eligible fill path. Production migration and port
-integration, continuation after partial fills, and independent CI remain
-acceptance work. PAPER/LIVE financial dispatch and positive native collateral
-credit remain disabled.
+The internal TypeScript port binds each response to the original selector.
+PostgreSQL checks the current authorization and returns the stored semantic
+selector without authorization epochs. Before COMMIT the port verifies both
+orders, recalculates the effects at the recorded execution time, and compares
+the order, reservation, Portfolio, fills, and accounting receipt with the
+response. Callers receive the immutable receipt after COMMIT. A lost COMMIT
+response returns an uncertain error. The separate read can recover the original
+receipt after the market evidence expires without repeating the write.
+
+This fixture covers one eligible fill path. The port has no package export or
+dispatch registration. Production migration, continuation after partial fills,
+and independent CI remain acceptance work. PAPER/LIVE financial dispatch and
+positive native collateral credit remain disabled.
 
 ## Acceptance boundary
 

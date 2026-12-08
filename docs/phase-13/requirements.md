@@ -83,6 +83,11 @@ and recover the exact committed successor from a fresh connection after a
 lost COMMIT reply. Its scope is one eligible Spot BUY on one direct successor.
 The deployed migration chain and dispatch capabilities remain unchanged.
 
+The private TypeScript port must bind the durable selector and verify SQL
+effects before COMMIT. It must distinguish a waiting write from a missing
+reconciliation result and recover an uncertain COMMIT through the read RPC.
+Replay retains the original execution clock and current SQL authorization.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is
