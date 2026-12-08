@@ -430,10 +430,10 @@ the same PostgreSQL transaction.
 
 ## Native execution source diagnostic
 
-The [SQL diagnostic](../../packages/database/test/fixtures/paper-successor-execution-source.sql)
-is installed only in an isolated acceptance database by its migration owner.
-It adds a read operation to the existing restricted admission RPC in that
-database. The request contains only the durable selector. The operation
+The [migration 80 SQL](../../packages/database/prisma/migrations/202612080002_paper_successor_execution_source/migration.sql)
+installs the previously isolated calculation and one read operation in the
+existing restricted reconciliation RPC. The existing caller authorization
+and lock order apply. The request contains only the durable selector. The operation
 requires a separately committed START request and its exact saved START.
 NOT_SENT and both UNKNOWN journals block the operation under the tenant lock.
 
@@ -443,7 +443,7 @@ the transaction that wrote it, including when START ran below a released
 savepoint. Rolling back START also rolls back the record. Historical STARTs
 without a record stay available through the existing reconciliation RPC.
 Migration 79 moves this journal and its insert trigger into the deployed
-schema. The isolated diagnostic reads the migrated journal. Existing STARTs
+schema. The read operation requires a record from that journal. Existing STARTs
 retain their historical read behavior and lack the provenance required for
 execution. The migration installs no new RPC.
 
@@ -459,10 +459,9 @@ the incremental fills, postings and reservation. It then adds the new cash
 and position amounts to the existing book, retaining its basis, fees and
 pending fill history. Waiting keeps the existing book and hold intact.
 
-The read operation conveys no allocation or financial authority. The isolated
-writer uses it to check both transaction boundaries before it commits
-liquidity and effects together. The diagnostic is outside the deployed
-migration chain.
+The read operation conveys no allocation or financial authority. The staging
+and writer fixtures remain in isolated PostgreSQL tests and use the read to
+check both transaction boundaries before committing liquidity and effects together.
 
 ## Successor liquidity claim before COMMIT
 
@@ -477,7 +476,7 @@ The deferred PostgreSQL constraint requires the corresponding execution
 commit and the same native allocation, before and after frames, source
 clocks and calculated effects. It also invokes the existing financial
 validator. A failed check rolls back the claim with the transaction. The
-fixture installs after the source diagnostic in a disposable database. The
+fixture installs after migration 80 in a disposable database. The
 claim alone cannot advance the order or consume the trade.
 
 ## Atomic direct successor execution in PostgreSQL

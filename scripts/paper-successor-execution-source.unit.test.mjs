@@ -4,21 +4,25 @@ import { expect, it } from 'vitest';
 
 const root = 'packages/database/prisma/migrations';
 const previous = '202612030001_paper_postexecution_start_ambiguity';
-const source = 'packages/database/test/fixtures/paper-successor-execution-source.sql';
+const publishedOrigin = '202612080001_paper_postexecution_start_origin';
+const sourceMigration = '202612080002_paper_successor_execution_source';
+const source = `${root}/${sourceMigration}/migration.sql`;
 const stage = 'packages/database/test/fixtures/paper-successor-execution-stage.sql';
 const writer = 'packages/database/test/fixtures/paper-successor-execution-writer.sql';
 const readSql = (name) =>
   readFileSync(`${root}/${name}/migration.sql`, 'utf8').replaceAll('\r\n', '\n');
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 
-it('keeps the 78-migration prefix intact while developing the successor execution read', () => {
+it('adds the successor source after the intact 79-migration prefix', () => {
   const entries = readdirSync(root)
     .filter((entry) => /^\d/u.test(entry))
     .sort();
   expect(entries[77]).toBe(previous);
+  expect(entries[78]).toBe(publishedOrigin);
+  expect(entries[79]).toBe(sourceMigration);
   expect(
-    digest(JSON.stringify(entries.slice(0, 78).map((name) => [name, digest(readSql(name))]))),
-  ).toBe('04e76f422051f8d7daa7747f9ef02e51a8aef0f4f37a569eaacc8e01f65ab6f3');
+    digest(JSON.stringify(entries.slice(0, 79).map((name) => [name, digest(readSql(name))]))),
+  ).toBe('65780b6534cef4ddfe6564b89437e18e89d51de3006c638728533297682417b0');
 });
 
 it('extends only the read RPC and uses the migrated START provenance without writing it', () => {
@@ -31,13 +35,19 @@ it('extends only the read RPC and uses the migrated START provenance without wri
     readRpc.exec(readSql(previous))?.[0],
   );
   expect(migration).toContain(route);
-  expect(migration).toContain(
-    'REVOKE ALL ON FUNCTION ctp_paper.successor_execution_source(jsonb) FROM PUBLIC,ctp_paper_risk_admission;',
-  );
+  for (const helper of ['derive_successor_execution_effects', 'successor_execution_source'])
+    expect(migration).toContain(
+      `REVOKE ALL ON FUNCTION ctp_paper.${helper}(jsonb) FROM PUBLIC,ctp_paper_risk_admission;`,
+    );
+  expect(migration.match(/^CREATE (?:OR REPLACE )?FUNCTION [^(]+/gmu)).toEqual([
+    'CREATE FUNCTION ctp_paper.derive_successor_execution_effects',
+    'CREATE FUNCTION ctp_paper.successor_execution_source',
+    'CREATE OR REPLACE FUNCTION ctp_paper.reconcile_admission',
+  ]);
   expect(migration.match(/^(?:BEGIN|COMMIT);$/gmu)).toEqual(['BEGIN;', 'COMMIT;']);
   expect(migration).toContain('FROM ctp_paper.postexecution_start_origin');
   expect(migration).not.toMatch(
-    /^\s*(?:CREATE TABLE|INSERT INTO|UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu,
+    /^\s*(?:CREATE (?:TABLE|(?:CONSTRAINT )?TRIGGER)|ALTER|INSERT INTO|UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu,
   );
   expect(migration).not.toContain('FUNCTION ctp_paper.evaluate_and_reserve(');
 });

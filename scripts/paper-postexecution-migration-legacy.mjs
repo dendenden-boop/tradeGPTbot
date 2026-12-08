@@ -44,6 +44,12 @@ const startOriginReview = JSON.parse(
     'utf8',
   ),
 );
+const successorSourceReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-execution-source-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function restore(review, text, code) {
   if (!review) return text;
@@ -64,7 +70,8 @@ export function beforePostexecutionBasisMigration(
   text,
   code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
 ) {
-  const ambiguity = restore(startOriginReview[file], text, code);
+  const origin = restore(successorSourceReview[file], text, code);
+  const ambiguity = restore(startOriginReview[file], origin, code);
   const unknown = restore(startAmbiguityReview[file], ambiguity, code);
   const stop = restore(unknownReview[file], unknown, code);
   const start = restore(stopReview[file], stop, code);

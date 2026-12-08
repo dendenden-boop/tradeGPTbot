@@ -1,5 +1,50 @@
 # PHASE 13 verification
 
+## Migration 80 exposes the private successor preview — 8 December 2026
+
+Starting HEAD `cf8c0fd3f185695c59870baf2bb36dba3faf51ed`. The RED contract
+reported three failures while the source was available only as a test fixture.
+Report SHA-256 `487f6034df49134affaaa967e8a552d66d6bf007da65caabe6a0d244201f750c`.
+The contract now verifies the digest of migrations 1–79 and requires one
+addition to the read RPC, two private helpers and the unchanged write RPC.
+
+The [migration](../../packages/database/prisma/migrations/202612080002_paper_successor_execution_source/migration.sql)
+moves the previously tested SQL calculation and capture into the migration
+chain. The authenticated caller can preview one eligible direct PAPER Spot BUY
+successor. The migration adds no write RPC, reservation, grant or trade
+allocation. PostgreSQL compares the saved START and its transaction to the
+current Risk and market evidence before deriving the preview.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, a non-bypass owner
+deployed and redeployed migration 80 on a populated schema. Existing rows,
+routine identities and permissions matched the pre-upgrade evidence. The
+first diagnostic run found an ambiguous `event_id` join in the historical
+test fixture. After qualifying the join, all five deployed-source cases
+passed. The positive case agreed with the TypeScript calculation, rejected
+the write selector, and left the observed monetary rows unchanged. A genuine
+historical START still replayed without provenance, and its preview failed
+closed. The rerun also verified caller input, START commit and pause guards.
+The deployed-source report SHA-256 is
+`7009637acd8cb1632358dab5fb2578bc7bc85da072d29bfe736d31f82999b328`.
+
+With staging and writer installed only in the disposable database, all 15
+successor cases passed, including recovery after loss of the COMMIT reply.
+A separate empty database applied all 80 migrations and passed the START
+and source catalog checks, including the absence of staging and writer.
+The writer test report and PostgreSQL server log SHA-256 values are
+`4d559b9e964ff07d99e089d02cab9889eaf7dab1777a23e236389b6d06c6f445` and
+`e71bc4da9f029e100ab75223cb8204cb8eff1c3f974dc313be64db8072c59108`.
+
+The targeted regression passed all 3,023 cases in 127 files, covering Paper,
+Portfolio, historical harness reconstruction and native owner evidence.
+All 41 HTTP cases passed separately. Repository-wide formatting, documentation,
+lint and type checks passed. The 90/480/1020-second native CI budgets remain
+unchanged.
+
+PHASE 13 remains IN_PROGRESS. Independent CI, populated reset and compiled
+restart for this revision remain open. PAPER/LIVE financial dispatch and
+positive native collateral credit remain disabled.
+
 ## Migration 79 records the START transaction — 8 December 2026
 
 Starting HEAD `baefd41c329b0e6270d7b1949250022d379ebd27`. Two RED checks

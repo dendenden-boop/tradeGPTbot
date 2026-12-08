@@ -382,10 +382,84 @@ it('phase13 START origin records the committed transaction without successor exe
   }
 });
 
+it('phase13 migrated successor source reads one eligible execution without enabling the writer', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { rows } = await startFixtureSql(`SELECT
+      to_regclass('ctp_paper.successor_execution_stage') IS NULL AS stage_absent,
+      to_regprocedure('ctp_paper.successor_execution_commit(jsonb,boolean)') IS NULL AS writer_absent`);
+    expect(rows).toEqual([{ stage_absent: true, writer_absent: true }]);
+    const { selector, tenantId, before } = await readyToFillSuccessor(db, true);
+    expect(before).toBeDefined();
+    const reply = (await rpc(db, tenantId, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ')) as {
+      input: unknown;
+      effects: unknown;
+    };
+    const calculated = calculatePaperSuccessorStartedTransition(reply.input);
+    expect(calculated.order).toMatchObject({ status: 'FILLED', executedQuantity: '0.2' });
+    expect(reply.effects).toEqual(expectedDatabaseEffects(calculated));
+    await expect(
+      rpc(
+        db,
+        tenantId,
+        { ...selector, executionKey: randomUUID() },
+        'PAPER_SUCCESSOR_EXECUTION_COMMIT',
+        true,
+      ),
+    ).rejects.toThrow('PAPER_ADMISSION_INPUT');
+    await db.query('ROLLBACK');
+    expect(await storedEffects(tenantId)).toEqual(before);
+  } finally {
+    await db.end();
+  }
+});
+
+it('phase13 migrated successor source keeps a historical START readable without inferring its origin', async () => {
+  const db = actor();
+  try {
+    await db.connect();
+    const { rows } = await startFixtureSql<{
+      tenant_id: string;
+      request: Omit<PaperSuccessorExecutionRequest, 'source' | 'kind' | 'executionKey'> & {
+        source: Omit<PaperSuccessorExecutionRequest['source'], 'authorization'>;
+      };
+      authorization: PaperSuccessorExecutionRequest['source']['authorization'];
+      state: unknown;
+    }>(`SELECT s.tenant_id::text,s.request,s.state,
+      jsonb_build_object('userSessionEpoch',u."sessionEpoch"::text,'permissionEpoch',a."permissionEpoch"::text) authorization
+      FROM ctp_paper.postexecution_start_journal s
+      JOIN ctp_paper.postexecution_commitment c USING(tenant_id,reservation_id)
+      JOIN public."user" u ON u.id=s.tenant_id
+      JOIN public.exchange_account a ON a."tenantId"=c.tenant_id AND a.id=c.account_id
+      LEFT JOIN ctp_paper.postexecution_start_origin o ON o.tenant_id=s.tenant_id AND o.event_id=s.event_id
+      WHERE o.event_id IS NULL`);
+    expect(rows).toHaveLength(1);
+    const historical = rows[0]!;
+    const selector = {
+      ...historical.request,
+      source: { ...historical.request.source, authorization: historical.authorization },
+    };
+    expect(
+      await rpc(db, historical.tenant_id, selector, 'PAPER_POSTEXECUTION_STARTED_READ'),
+    ).toMatchObject({ kind: 'REPLAYED', state: historical.state });
+    await expect(
+      rpc(db, historical.tenant_id, selector, 'PAPER_SUCCESSOR_EXECUTION_SOURCE_READ'),
+    ).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_START_ORIGIN_REQUIRED');
+  } finally {
+    await db.end();
+  }
+});
+
 it('phase13 successor execution source rolls back a liquidity claim without its financial effects', async () => {
   const db = actor();
   try {
     await db.connect();
+    const { rows: grants } = await startFixtureSql(`SELECT
+      has_table_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_stage','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') stage_table,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.stage_successor_execution(jsonb)','EXECUTE') stage_helper,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_commit(jsonb,boolean)','EXECUTE') successor_writer`);
+    expect(grants).toEqual([{ stage_table: false, stage_helper: false, successor_writer: false }]);
     const { tenantId, selector, before } = await readyToFillSuccessor(db, true);
     expect(before).toBeDefined();
     const executionKey = randomUUID();
@@ -596,9 +670,6 @@ it('phase13 successor execution source rejects caller-supplied effects and write
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.derive_successor_execution_effects(jsonb)','EXECUTE') effects,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.record_postexecution_start_origin()','EXECUTE') origin_writer,
       has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_start_origin','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') origin_table,
-      has_table_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_stage','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') stage_table,
-      has_function_privilege('ctp_paper_risk_admission','ctp_paper.stage_successor_execution(jsonb)','EXECUTE') stage_helper,
-      has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_commit(jsonb,boolean)','EXECUTE') successor_writer,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') reconcile`);
     expect(rows).toEqual([
       {
@@ -606,9 +677,6 @@ it('phase13 successor execution source rejects caller-supplied effects and write
         effects: false,
         origin_writer: false,
         origin_table: false,
-        stage_table: false,
-        stage_helper: false,
-        successor_writer: false,
         reconcile: true,
       },
     ]);

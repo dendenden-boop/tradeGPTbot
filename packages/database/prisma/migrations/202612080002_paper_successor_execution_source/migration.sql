@@ -1,7 +1,7 @@
 BEGIN;
 
--- Native diagnostic installed by the isolated database owner after the
--- START provenance migration. This preview never allocates a trade.
+-- Capture one direct PAPER successor under the existing reconciliation role.
+-- This read does not allocate a trade or commit accounting effects.
 -- Pure derivation for one direct Spot BUY successor. Inputs must come from
 -- the authenticated execution source before any effects can be persisted.
 CREATE FUNCTION ctp_paper.derive_successor_execution_effects(p jsonb) RETURNS jsonb

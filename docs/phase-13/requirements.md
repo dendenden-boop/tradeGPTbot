@@ -93,6 +93,14 @@ START. It must preserve existing journal rows and RPC definitions and leave
 old STARTs without inferred provenance. The storage and trigger stay private
 to the migration owner. The scope does not include installing an execution RPC.
 
+Migration 80 must deploy the two private calculation and source helpers and
+append only `PAPER_SUCCESSOR_EXECUTION_SOURCE_READ` to the restricted
+reconciliation RPC. It must preserve existing journal rows, grants and the
+write RPC. Historical STARTs must remain readable through reconciliation,
+and the successor preview must reject a START without provenance. The
+preview must never allocate liquidity, reserve funds, or post financial
+effects. The staging and writer fixtures remain isolated.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is
