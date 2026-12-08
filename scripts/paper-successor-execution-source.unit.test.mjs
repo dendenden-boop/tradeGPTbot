@@ -6,6 +6,7 @@ const root = 'packages/database/prisma/migrations';
 const previous = '202612030001_paper_postexecution_start_ambiguity';
 const source = 'packages/database/test/fixtures/paper-successor-execution-source.sql';
 const stage = 'packages/database/test/fixtures/paper-successor-execution-stage.sql';
+const writer = 'packages/database/test/fixtures/paper-successor-execution-writer.sql';
 const readSql = (name) =>
   readFileSync(`${root}/${name}/migration.sql`, 'utf8').replaceAll('\r\n', '\n');
 const digest = (data) => createHash('sha256').update(data).digest('hex');
@@ -59,4 +60,29 @@ it('stages execution privately and keeps the prior write routes byte-for-byte', 
   ]);
   expect(migration).not.toMatch(/^\s*(?:UPDATE|DELETE FROM|TRUNCATE|DROP|GRANT)\b/imu);
   expect(migration).toContain('REVOKE ALL ON ctp_paper.successor_execution_stage');
+});
+
+it('uses the existing accounting writer and keeps the preceding RPC routes intact', () => {
+  const fixture = readFileSync(writer, 'utf8').replaceAll('\r\n', '\n');
+  const withoutCommit = fixture.replaceAll(
+    /^ IF p->>'kind'='PAPER_SUCCESSOR_EXECUTION_COMMIT' THEN RETURN ctp_paper\.successor_execution_commit\(p,(?:true|false)\); END IF;\n/gmu,
+    '',
+  );
+  const rpc =
+    /^CREATE OR REPLACE FUNCTION ctp_paper\.(?:evaluate_and_reserve|reconcile_admission)\(p jsonb\)[\s\S]+?^END \$\$;/gmu;
+  const earlierRoutes = [stage, source].flatMap((path) =>
+    readFileSync(path, 'utf8').replaceAll('\r\n', '\n').match(rpc),
+  );
+  expect(fixture.match(rpc)).toHaveLength(2);
+  expect(withoutCommit.match(rpc)).toEqual(earlierRoutes);
+  expect(fixture.match(/^\s*INSERT INTO \S+/gmu)?.map((line) => line.trim())).toEqual([
+    'INSERT INTO ctp_paper.execution_commit(tenant_id,execution_key,request,authorization_epochs)',
+  ]);
+  expect(fixture).not.toMatch(/^\s*(?:UPDATE|DELETE FROM|TRUNCATE|GRANT)\b/imu);
+  expect(fixture).not.toMatch(
+    /^CREATE (?:OR REPLACE )?FUNCTION ctp_paper\.apply_execution_commit\(/mu,
+  );
+  expect(fixture).toContain(
+    'ctp_paper.successor_execution_commit(jsonb,boolean) FROM PUBLIC,ctp_paper_risk_admission;',
+  );
 });

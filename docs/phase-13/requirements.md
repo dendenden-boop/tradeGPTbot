@@ -77,8 +77,11 @@ hold evidence and the resulting book.
 The [successor liquidity claim](current-order-risk-source.md#successor-liquidity-claim-before-commit)
 must be unique within its account and configuration and may commit only with
 matching durable accounting. Waiting and rolled-back execution attempts
-leave the trade unallocated.
-It does not change the deployed migration chain or allocate financial effects.
+leave the trade unallocated. The [isolated successor writer](current-order-risk-source.md#atomic-direct-successor-execution-in-postgresql)
+must use the existing accounting trigger, preserve the predecessor receipt,
+and recover the exact committed successor from a fresh connection after a
+lost COMMIT reply. Its scope is one eligible Spot BUY on one direct successor.
+The deployed migration chain and dispatch capabilities remain unchanged.
 
 ## Historical restricted-owner acceptance checkpoint
 

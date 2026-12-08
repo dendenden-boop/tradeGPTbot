@@ -1,5 +1,66 @@
 # PHASE 13 verification
 
+## Atomic execution for one direct PAPER successor — 8 December 2026
+
+Starting HEAD `7848d2537ca333a4dc99ffb573848b4eb55204a8`. The native RED case
+reached the missing successor write operation after a genuine reserve,
+PREPARED, independently committed START request and START, and an eligible
+post-START market publication. The restricted RPC rejected the operation with
+`PAPER_ADMISSION_INPUT`. RED report SHA-256
+`974a3d1908ff0314427e8cba3f27c5b75619993bd004aa6bf0461395e20ce585`.
+
+The isolated writer reuses the published accounting trigger and defers
+validation until the seal, native allocation and related accounting rows are
+present. The first writer run exposed an ambiguous PL/pgSQL identifier. A
+later run hit the unchanged two-second SQL statement limit while rechecking
+the same completed chain. The writer now resolves the exact pristine parent
+directly and uses the immutable claim's already-derived effects, while the
+deferred validators still check both receipts against the accounting rows.
+
+Both execution cases passed in an intermediate run. A PostgreSQL protocol
+proxy dropped the server's successful COMMIT response in one case. A separate
+connection recovered the same successor receipt, and exact replay preserved
+one fill and one native allocation for that successor. The pristine receipt
+was still readable and a conflicting selector for the same key was rejected.
+The intermediate full run remained RED because the standalone-claim test's
+market proof expired. The next run also exposed expiry in both execution
+cases. A focused PostgreSQL run passed all three cases with clock tracing.
+The fixture now reads existing accounting and market publication context
+before START, then timestamps and publishes fresh evidence after the modeled
+latency. It retains the original lease, SQL deadlines and rollback assertions.
+
+The broad Windows unit run exposed a stale owner-input fingerprint at the
+starting HEAD. It retained two new exports in the reviewed integration fixture
+while keeping the hash from the accepted checkpoint. The fixture now matches
+the accepted bytes, and the diagnostic owns its market setup. The complete
+owner-input fingerprint verifies with the original manifest and bounds.
+
+All 15 selected native cases passed in the final run on Windows PostgreSQL
+17.11 with `fsync=on`, the existing compatibility relay and all 78 published
+migrations. The three test SQL files were installed separately. The native
+report and server log were retained with SHA-256 values
+`77f02950aff77c1a546b49325e084ff57a090fab25cc2df7669f66ade84b59e8` and
+`beb789429d64ae8eb4682dc9a2432decefa4643f4a1f01e4a1c2c0d351f93a90`,
+respectively. This run selected the successor diagnostic. The 49 imported
+test cases stayed outside that selection.
+
+The final focused regression passed 2,876 tests across Paper Engine,
+Portfolio, writer-owner input and artifact guards, and the affected setup
+contracts. All 41 HTTP tests passed. Formatting, documentation, scoped lint
+and TypeScript passed. The five native-progress cases also passed when the
+account running Vitest had access to its Vite temporary directory.
+
+The broad Windows unit gate remains RED in this checkout. An isolated rerun
+reproduced four dependency security failures against the shared Windows
+installation. It resolved `minimatch` 11.0.1, `cross-spawn` 7.0.6 and `ws`
+8.22.0, while the unchanged lockfile pins 11.0.8, 7.1.2 and 8.23.0 for the
+tested consumers. The reports and the original failing run are retained.
+
+PHASE 13 remains IN_PROGRESS. Production migration and port integration,
+continued execution and independent GitHub CI remain acceptance work.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled.
+
 ## Transaction guard for successor liquidity — 6 December 2026
 
 Starting HEAD `d7ac96ec077ffeb5b9db481797ab3e8ba7e12e7a`. The native RED

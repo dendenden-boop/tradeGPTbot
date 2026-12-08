@@ -455,9 +455,10 @@ the incremental fills, postings and reservation. It then adds the new cash
 and position amounts to the existing book, retaining its basis, fees and
 pending fill history. Waiting keeps the existing book and hold intact.
 
-The read operation conveys no allocation or financial authority. The atomic
-writer must check both transaction boundaries and commit liquidity and
-effects together. The diagnostic is outside the deployed migration chain.
+The read operation conveys no allocation or financial authority. The isolated
+writer uses it to check both transaction boundaries before it commits
+liquidity and effects together. The diagnostic is outside the deployed
+migration chain.
 
 ## Successor liquidity claim before COMMIT
 
@@ -473,7 +474,30 @@ commit and the same native allocation, before and after frames, source
 clocks and calculated effects. It also invokes the existing financial
 validator. A failed check rolls back the claim with the transaction. The
 fixture installs after the source diagnostic in a disposable database. The
-financial writer and recovery path remain acceptance work.
+claim alone cannot advance the order or consume the trade.
+
+## Atomic direct successor execution in PostgreSQL
+
+The [test-only writer](../../packages/database/test/fixtures/paper-successor-execution-writer.sql)
+installs after the claim in a disposable database. It admits one direct
+Spot BUY successor of a terminal pristine execution. The existing execution
+trigger writes the order history, fills, fees, balanced ledger postings, the
+reservation state, the Portfolio revision and the native allocation from the
+server-derived effects. The claim and those rows commit together. The
+deferred checks verify both executions against the same book history and
+match the accounting and allocation rows to the sealed receipts.
+
+The restricted RPC authenticates the current caller and locks the target
+before looking up the execution key. An exact replay returns the original
+receipt and effects without running live market admission again. A conflicting
+selector for the same key fails. Following a lost COMMIT reply, the caller
+can use the read RPC on a fresh connection with the exact selector. The
+original pristine receipt remains readable after the successor commits.
+
+This fixture covers one eligible fill path. Production migration and port
+integration, continuation after partial fills, and independent CI remain
+acceptance work. PAPER/LIVE financial dispatch and positive native collateral
+credit remain disabled.
 
 ## Acceptance boundary
 

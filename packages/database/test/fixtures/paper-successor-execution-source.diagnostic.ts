@@ -2,14 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
 import { parseDecimal } from '@ctp/exchange-core';
+import { paperRuntimeDependencies, type PaperRuntimePublication } from '@ctp/paper-engine/runtime';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
 import { calculatePaperSuccessorStartedTransition } from '../../../paper-engine/src/started-transition.js';
 import { successorStartedFixture } from '../../../paper-engine/test/successor-started-fixture.js';
-import {
-  currentOrderTargetReady,
-  refreshCurrentRiskEvidence,
-  refreshValuationMark,
-} from '../paper-execution-commit.integration.test.js';
+import { currentOrderTargetReady } from '../paper-execution-commit.integration.test.js';
 import { waitForFixtureClock } from './preview-clock.js';
 import {
   startFixtureConnection,
@@ -17,6 +14,7 @@ import {
   startFixtureSql,
   startIo,
 } from './paper-execution-start.js';
+import { registryCommitProxy } from './registry-commit-proxy.js';
 
 function deriveSuccessor(input: unknown) {
   return startFixtureSql<{ effects: unknown }>(
@@ -85,8 +83,8 @@ it('phase13 successor execution source rejects altered history and regressed nat
   await expect(deriveSuccessor(input)).rejects.toThrow('PAPER_SUCCESSOR_EFFECTS_LIQUIDITY');
 });
 
-const actor = () =>
-  new Client({ connectionString: startFixtureConnection(), statement_timeout: 2000 });
+const actor = (connectionString = startFixtureConnection()) =>
+  new Client({ connectionString, statement_timeout: 2000 });
 
 async function call(db: Client, tenantId: string, selector: object, kind: string, write: boolean) {
   const query = write ? 'evaluate_and_reserve' : 'reconcile_admission';
@@ -219,40 +217,114 @@ it('phase13 successor execution source reconstructs current inputs without chang
   }
 });
 
+async function captureSuccessorMarketPublication(
+  f: Awaited<ReturnType<typeof currentOrderTargetReady>>['f'],
+) {
+  const trade = structuredClone(f.f.p);
+  const snapshot = structuredClone(f.f.s);
+  const [context, runtimeHead, tradeHead, snapshotHead] = await Promise.allSettled([
+    f.runtime.context(f.c.owner, startIo()),
+    f.runtime.head(f.c.owner, startIo()),
+    f.trades.read(trade.key, startIo()),
+    f.snapshots.read(snapshot.key, startIo()),
+  ]);
+  if (context.status === 'rejected') throw context.reason;
+  if (runtimeHead.status === 'rejected') throw runtimeHead.reason;
+  if (tradeHead.status === 'rejected') throw tradeHead.reason;
+  if (snapshotHead.status === 'rejected') throw snapshotHead.reason;
+  return async () => {
+    const now = Date.now();
+    const { configurationHash, current } = context.value;
+    const publication: PaperRuntimePublication = {
+      id: randomUUID(),
+      expectedRevision: runtimeHead.value?.revision ?? '0',
+      observation: {
+        owner: f.c.owner,
+        configurationId: f.c.id,
+        configurationHash,
+        permissionEpoch: current.permissionEpoch,
+        userSessionEpoch: current.userSessionEpoch,
+        accountVersion: current.accountVersion,
+        health: Object.fromEntries(
+          paperRuntimeDependencies.map((name) => [
+            name,
+            { sourceId: `successor-fill-native:${name}`, asOf: now, status: 'HEALTHY' },
+          ]),
+        ) as PaperRuntimePublication['observation']['health'],
+      },
+    };
+    trade.id = randomUUID();
+    trade.expectedRevision = tradeHead.value.revision;
+    trade.timestamp = now;
+    trade.trade.tradeId = 'successor-fill-' + randomUUID();
+    trade.trade.receivedAt = trade.trade.exchangeTime = now;
+    if (trade.trade.sourceSequence !== null)
+      trade.trade.sourceSequence = (
+        BigInt(trade.trade.sourceSequence) +
+        BigInt(tradeHead.value.revision) +
+        1n
+      ).toString();
+    snapshot.id = randomUUID();
+    snapshot.expectedRevision = snapshotHead.value.revision;
+    snapshot.timestamp = now;
+    snapshot.ticker.last = { state: 'AVAILABLE', value: parseDecimal('12.05') };
+    for (const value of [snapshot.book, snapshot.ticker])
+      value.receivedAt = value.exchangeTime = now;
+    if (snapshot.book.sourceSequence !== null)
+      snapshot.book.sourceSequence = (
+        BigInt(snapshot.book.sourceSequence) +
+        BigInt(snapshotHead.value.revision) +
+        1n
+      ).toString();
+    const [runtime, tradeResult, snapshotResult] = await Promise.allSettled([
+      f.runtime.publish(publication, startIo()),
+      f.trades.publish(trade, startIo()),
+      f.snapshots.publish(snapshot, startIo()),
+    ]);
+    if (runtime.status === 'rejected') throw runtime.reason;
+    if (tradeResult.status === 'rejected') throw tradeResult.reason;
+    if (snapshotResult.status === 'rejected') throw snapshotResult.reason;
+    expect(tradeResult.value.status).toBe('APPLIED');
+    expect(snapshotResult.value.status).toBe('APPLIED');
+  };
+}
+
+async function readyToFillSuccessor(db: Client, captureBefore = false) {
+  const { f, request } = await currentOrderTargetReady();
+  const tenantId = f.c.owner.tenantId;
+  const reserve = { key: randomUUID(), source: request.source, target: request.target };
+  const prepared = { ...reserve, preparationKey: randomUUID() };
+  const selector = { ...prepared, startKey: randomUUID() };
+  const [market, reservation] = await Promise.allSettled([
+    captureSuccessorMarketPublication(f),
+    rpc(db, tenantId, reserve, 'PAPER_POSTEXECUTION_RESERVE', true),
+  ]);
+  if (market.status === 'rejected') throw market.reason;
+  if (reservation.status === 'rejected') throw reservation.reason;
+  const preparation = await Promise.allSettled([
+    rpc(db, tenantId, prepared, 'PAPER_POSTEXECUTION_PREPARE', true),
+    captureBefore ? storedEffects(tenantId) : undefined,
+  ]);
+  if (preparation[0].status === 'rejected') throw preparation[0].reason;
+  if (preparation[1].status === 'rejected') throw preparation[1].reason;
+  await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START_REQUEST', true);
+  const started = (await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)) as {
+    state: { startedAt: number };
+  };
+  await waitForFixtureClock(
+    started.state.startedAt + f.c.model.latencyMs + f.c.model.latencyJitterMs,
+    startIo(),
+  );
+  await market.value();
+  return { tenantId, selector, previous: f.request, before: preparation[1].value };
+}
+
 it('phase13 successor execution source rolls back a liquidity claim without its financial effects', async () => {
   const db = actor();
   try {
     await db.connect();
-    const { f, request } = await currentOrderTargetReady();
-    const tenantId = f.c.owner.tenantId;
-    const reserve = { key: randomUUID(), source: request.source, target: request.target };
-    const prepared = { ...reserve, preparationKey: randomUUID() };
-    const selector = { ...prepared, startKey: randomUUID() };
-    const reads = await Promise.allSettled([
-      f.snapshots.read(f.f.s.key, startIo()),
-      f.trades.read(f.f.p.key, startIo()),
-      rpc(db, tenantId, reserve, 'PAPER_POSTEXECUTION_RESERVE', true),
-    ]);
-    if (reads[0].status === 'rejected') throw reads[0].reason;
-    if (reads[1].status === 'rejected') throw reads[1].reason;
-    if (reads[2].status === 'rejected') throw reads[2].reason;
-    await rpc(db, tenantId, prepared, 'PAPER_POSTEXECUTION_PREPARE', true);
-    await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START_REQUEST', true);
-    const started = (await rpc(db, tenantId, selector, 'PAPER_POSTEXECUTION_START', true)) as {
-      state: { startedAt: number };
-    };
-    await waitForFixtureClock(
-      started.state.startedAt + f.c.model.latencyMs + f.c.model.latencyJitterMs,
-      startIo(),
-    );
-    const publication = await Promise.allSettled([
-      refreshValuationMark(f, f.f.s, reads[0].value.revision),
-      refreshCurrentRiskEvidence(f, reads[1].value.revision),
-      storedEffects(tenantId),
-    ]);
-    if (publication[0].status === 'rejected') throw publication[0].reason;
-    if (publication[1].status === 'rejected') throw publication[1].reason;
-    if (publication[2].status === 'rejected') throw publication[2].reason;
+    const { tenantId, selector, before } = await readyToFillSuccessor(db, true);
+    expect(before).toBeDefined();
     const executionKey = randomUUID();
     await db.query('BEGIN');
     const claimed = (await stage(db, tenantId, selector, executionKey)) as {
@@ -261,7 +333,7 @@ it('phase13 successor execution source rolls back a liquidity claim without its 
     expect(claimed).toMatchObject({
       kind: 'STAGED',
       executionKey,
-      order: { orderId: request.target.orderId, status: 'FILLED' },
+      order: { orderId: selector.target.orderId, status: 'FILLED' },
     });
     expect(claimed.nativeIdentity).toMatch(/^[a-f0-9]{64}$/u);
     await db.query('SAVEPOINT alternate_execution_key');
@@ -275,11 +347,96 @@ it('phase13 successor execution source rolls back a liquidity claim without its 
       [tenantId],
     );
     expect(rows).toEqual([{ count: 0 }]);
-    expect(await storedEffects(tenantId)).toEqual(publication[2].value);
+    expect(await storedEffects(tenantId)).toEqual(before);
   } finally {
     await db.end();
   }
 });
+
+it.each(['acknowledged COMMIT', 'lost COMMIT reply'] as const)(
+  'phase13 successor execution source commits one eligible fill and recovers it after %s',
+  async (outcome) => {
+    const proxy =
+      outcome === 'lost COMMIT reply'
+        ? await registryCommitProxy(startFixtureConnection(), 'PAPER_ADMISSION')
+        : undefined;
+    const db = actor(proxy?.connectionString);
+    const reader = actor();
+    const connectionErrors: string[] = [];
+    db.on('error', (error: Error) => connectionErrors.push(error.message));
+    try {
+      await db.connect();
+      const { tenantId, selector, previous } = await readyToFillSuccessor(db);
+      const request = { ...selector, executionKey: randomUUID() };
+      proxy?.arm();
+      await db.query('BEGIN');
+      const committed = (await call(
+        db,
+        tenantId,
+        request,
+        'PAPER_SUCCESSOR_EXECUTION_COMMIT',
+        true,
+      )) as {
+        input: unknown;
+        effects: unknown;
+        receipt: { executionId: string; fillIds: string[]; ledgerTransactionIds: string[] };
+      };
+      if (proxy) {
+        await expect(db.query('COMMIT')).rejects.toThrow(/Connection terminated/u);
+        expect(proxy.dropped()).toBe(1);
+        expect(connectionErrors).toEqual(['Connection terminated unexpectedly']);
+      } else {
+        await db.query('COMMIT');
+        expect(connectionErrors).toEqual([]);
+      }
+      expect(committed).toMatchObject({
+        kind: 'COMMITTED',
+        receipt: {
+          executionKey: request.executionKey,
+          order: { status: 'FILLED', executedQuantity: '0.2' },
+          reservation: { status: 'RELEASED' },
+        },
+      });
+      expect(committed.effects).toEqual(
+        expectedDatabaseEffects(calculatePaperSuccessorStartedTransition(committed.input)),
+      );
+      expect(committed.receipt.fillIds).toHaveLength(1);
+      expect(committed.receipt.ledgerTransactionIds).toHaveLength(1);
+
+      await reader.connect();
+      const after = await storedEffects(tenantId);
+      expect(await rpc(reader, tenantId, request, 'PAPER_SUCCESSOR_EXECUTION_COMMIT')).toEqual(
+        committed,
+      );
+      expect(
+        await rpc(reader, tenantId, request, 'PAPER_SUCCESSOR_EXECUTION_COMMIT', true),
+      ).toEqual(committed);
+      expect(await rpc(reader, tenantId, previous, 'PAPER_EXECUTION_COMMIT')).toMatchObject({
+        kind: 'COMMITTED',
+      });
+      await expect(
+        rpc(
+          reader,
+          tenantId,
+          { ...request, preparationKey: randomUUID() },
+          'PAPER_SUCCESSOR_EXECUTION_COMMIT',
+          true,
+        ),
+      ).rejects.toThrow('PAPER_SUCCESSOR_EXECUTION_CONFLICT');
+      await reader.query('ROLLBACK');
+      expect(await storedEffects(tenantId)).toEqual(after);
+      const { rows } = await startFixtureSql(
+        `SELECT (SELECT count(*)::int FROM ctp_paper.execution_liquidity WHERE tenant_id=$1) allocations,
+        (SELECT count(*)::int FROM public.fill WHERE "tenantId"=$1 AND "orderId"=$2) fills,
+        (SELECT count(*)::int FROM ctp_paper.admission_book_event WHERE tenant_id=$1 AND kind='EXECUTE') revisions`,
+        [tenantId, selector.target.orderId],
+      );
+      expect(rows).toEqual([{ allocations: 2, fills: 1, revisions: 2 }]);
+    } finally {
+      await Promise.all([db.end(), reader.end(), proxy?.close()]);
+    }
+  },
+);
 
 it('phase13 successor execution source requires the independent request and durable START', async () => {
   const { port, selector, tenantId } = await prepare();
@@ -365,6 +522,7 @@ it('phase13 successor execution source rejects caller-supplied effects and write
       has_table_privilege('ctp_paper_risk_admission','ctp_paper.postexecution_start_origin','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') origin_table,
       has_table_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_stage','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') stage_table,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.stage_successor_execution(jsonb)','EXECUTE') stage_helper,
+      has_function_privilege('ctp_paper_risk_admission','ctp_paper.successor_execution_commit(jsonb,boolean)','EXECUTE') successor_writer,
       has_function_privilege('ctp_paper_risk_admission','ctp_paper.reconcile_admission(jsonb)','EXECUTE') reconcile`);
     expect(rows).toEqual([
       {
@@ -374,6 +532,7 @@ it('phase13 successor execution source rejects caller-supplied effects and write
         origin_table: false,
         stage_table: false,
         stage_helper: false,
+        successor_writer: false,
         reconcile: true,
       },
     ]);
@@ -383,13 +542,13 @@ it('phase13 successor execution source rejects caller-supplied effects and write
 });
 
 it('phase13 successor execution source rechecks a pause installed after START', async () => {
-  const { port, selector, tenantId } = await prepare();
+  const db = actor();
   try {
-    await port.recordReservedSuccessorStartRequest(selector, startIo());
-    await port.startReservedSuccessor(selector, startIo());
+    await db.connect();
+    const { selector, tenantId } = await readyToFillSuccessor(db);
     await startFixturePause(tenantId, 'PAUSED');
     await expect(source(tenantId, selector)).rejects.toThrow('PAPER_ADMISSION_LIMIT');
   } finally {
-    await port.close();
+    await db.end();
   }
 });
