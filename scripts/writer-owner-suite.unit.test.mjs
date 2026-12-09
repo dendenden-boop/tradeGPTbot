@@ -139,7 +139,7 @@ it('clones only the owned database and verifies both migration ledgers and non-b
                 acl: [{ grantor: '77', grantee: '0', privilege: 'CONNECT', grantable: false }],
               },
             ]
-          : Array.from({ length: 80 }, (_, i) => ({
+          : Array.from({ length: 81 }, (_, i) => ({
               migration_name: String(i),
               checksum: 'a'.repeat(64),
             })),

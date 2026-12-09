@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createPostgresPaperPostexecutionReservation } from '../../../paper-engine/src/postgres-postexecution-reservation.js';
 import { currentOrderTargetReady, openActual } from '../paper-execution-commit.integration.test.js';
 import {
@@ -87,4 +87,77 @@ it('phase13 successor basis exposes neither missing evidence nor an uncertain CO
     await proxy.close();
     await writer.close();
   }
+});
+
+async function seedReservedBasis() {
+  const writer = await open();
+  try {
+    const key = 'basis-' + randomUUID();
+    const { f, request } = await currentOrderTargetReady();
+    const tenant = f.c.owner.tenantId;
+    const input = { source: request.source, target: request.target, key };
+    const receipt = await writer.reserve(input, startIo());
+    const historical = await writer.readPreparationBasis(input, startIo());
+    expect(historical).toMatchObject({ receipt });
+    const effects = await startFixtureEffects(tenant);
+    return { tenant, account: f.c.owner.accountId, input, receipt, historical, effects };
+  } finally {
+    await writer.close();
+  }
+}
+
+describe('phase13 successor basis authorization rotation', () => {
+  let seeded: Awaited<ReturnType<typeof seedReservedBasis>>;
+
+  beforeAll(async () => {
+    seeded = await seedReservedBasis();
+  });
+
+  it('recovers the same ACTIVE hold after both authorization epochs rotate', async () => {
+    const { tenant, account, input, receipt, historical, effects } = seeded;
+    const {
+      rows: [epochs],
+    } = await startFixtureSql<{ userSessionEpoch: string; permissionEpoch: string }>(
+      `WITH rotated_user AS (
+        UPDATE public."user" SET "sessionEpoch"="sessionEpoch"+1 WHERE id=$1 RETURNING "sessionEpoch"::text AS "userSessionEpoch"
+      ), rotated_account AS (
+        UPDATE public.exchange_account SET "permissionEpoch"="permissionEpoch"+1 WHERE "tenantId"=$1 AND id=$2
+        RETURNING "permissionEpoch"::text AS "permissionEpoch"
+      ) SELECT * FROM rotated_user CROSS JOIN rotated_account`,
+      [tenant, account],
+    );
+    if (!epochs) throw Error('TEST_EPOCH_ROTATION_MISSING');
+
+    const reader = await open();
+    try {
+      await expect(reader.readPreparationBasis(input, startIo())).rejects.toThrow(
+        'PAPER_ADMISSION_SCOPE',
+      );
+      for (const authorization of [
+        { ...input.source.authorization, userSessionEpoch: epochs.userSessionEpoch },
+        { ...input.source.authorization, permissionEpoch: epochs.permissionEpoch },
+      ]) {
+        await expect(
+          reader.readPreparationBasis(
+            { ...input, source: { ...input.source, authorization } },
+            startIo(),
+          ),
+        ).rejects.toThrow('PAPER_ADMISSION_SCOPE');
+      }
+      const current = { ...input, source: { ...input.source, authorization: epochs } };
+      expect(await reader.read(current, startIo())).toEqual(receipt);
+      expect(await reader.readPreparationBasis(current, startIo())).toEqual(historical);
+      expect(await startFixtureEffects(tenant)).toEqual(effects);
+      expect(
+        (
+          await startFixtureSql(
+            'SELECT status::text FROM public.risk_reservation WHERE "tenantId"=$1 AND id=$2',
+            [tenant, receipt.reservationId],
+          )
+        ).rows,
+      ).toEqual([{ status: 'ACTIVE' }]);
+    } finally {
+      await reader.close();
+    }
+  });
 });

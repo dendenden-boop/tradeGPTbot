@@ -38,6 +38,10 @@ import {
   verifyPaperSuccessorExecutionSourceStorage,
   verifyPaperSuccessorExecutionSourceUpgrade,
 } from './paper-successor-execution-source-upgrade.mjs';
+import {
+  verifyPaperPostexecutionReauthorizationStorage,
+  verifyPaperPostexecutionReauthorizationUpgrade,
+} from './paper-postexecution-reauthorization-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -288,6 +292,7 @@ const expectedMigrations = [
   '202612030001_paper_postexecution_start_ambiguity',
   '202612080001_paper_postexecution_start_origin',
   '202612080002_paper_successor_execution_source',
+  '202612090001_paper_postexecution_reauthorization',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -5112,6 +5117,27 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     );
   }
 
+  const beforeReauthorization = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[80]),
+    path.join(paperMigrations, expectedMigrations[80]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionReauthorizationUpgrade(paperUpgrade, beforeReauthorization);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionReauthorizationUpgrade(paperUpgrade, beforeReauthorization);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.postexecution-basis.config.ts',
+      'test-results/paper-postexecution-reauthorization-tests.json',
+      1,
+      52,
+      '^phase13 successor basis authorization rotation recovers the same ACTIVE hold after both authorization epochs rotate$',
+    );
+  }
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -5683,6 +5709,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
   await verifyPaperPostexecutionStartOriginReset(admissionReset, false);
   await verifyPaperSuccessorExecutionSourceStorage(admissionReset, false);
+  await verifyPaperPostexecutionReauthorizationStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -6000,6 +6027,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
   await verifyPaperPostexecutionStartOriginReset(reset, false);
   await verifyPaperSuccessorExecutionSourceStorage(reset, false);
+  await verifyPaperPostexecutionReauthorizationStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET

@@ -106,6 +106,26 @@ preserved the existing data and ACLs. The Native migration owners job delegates
 reset to the native cohorts job. The cohorts, database-only and full proofs must
 report the completed reset. Standalone Auth evidence carries neither assertion.
 
+### BLOCK 1 authority and recovery
+
+Migration 81 must authenticate the current session and account under the
+admission locks, then verify the historical reservation using the epochs in its
+sealed certificate. Reauthorization preserves the exact reservation, hold,
+Portfolio revision, accounting effects and original deadlines. Fresh
+preparation and START still require current observations and Risk.
+
+| Established outcome                             | Required treatment                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Risk expired before issuing execution authority | No permit or dispatch. The accounting release must prove that no START request, virtual execution or unresolved handoff exists, or use a previously committed `NOT_SENT` result.                                                           |
+| Durable `NOT_SENT`                              | Reconcile the exact attempt and its stop event. Release the same hold only after an atomic forward fence prevents execution and the reservation is still supported. Replay must preserve that release.                                     |
+| `UNKNOWN` or ambiguous COMMIT                   | Preserve the hold and read the exact execution key. Recover a verified committed receipt if present. Resolve an absent receipt only using a durable fence under the same locks that excludes all accounting effects and further execution. |
+
+The successor executor must use a server-owned one-use claim for the exact
+START, reservation and trade. Before claiming, it must recheck current
+authorization, policy, market, controls, expiry and ambiguity barriers. The
+claim, Order, fills, fees, ledger and Portfolio collateral must commit
+together. Default deploy must leave financial PAPER/LIVE dispatch disabled.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is

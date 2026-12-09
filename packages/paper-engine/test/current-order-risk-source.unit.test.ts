@@ -526,6 +526,55 @@ it('reopens the postexecution preparation basis at its original reservation time
   }
 });
 
+it('verifies the original sealed epochs separately from the current authorized selector', async () => {
+  const { request, proof } = await postexecutionProof();
+  const port = await createPostgresPaperPostexecutionReservation(options);
+  try {
+    fake.payload = { ...proof, kind: 'PAPER_POSTEXECUTION_BASIS' };
+    const original = await port.readPreparationBasis(request, io());
+    const reauthorized = {
+      ...request,
+      source: {
+        ...request.source,
+        authorization: {
+          userSessionEpoch: (BigInt(request.source.authorization.userSessionEpoch) + 1n).toString(),
+          permissionEpoch: (BigInt(request.source.authorization.permissionEpoch) + 1n).toString(),
+        },
+      },
+    };
+    expect(await port.readPreparationBasis(reauthorized, io())).toEqual(original);
+    expect(fake.requests.at(-1)).toEqual({
+      ...reauthorized,
+      kind: 'PAPER_POSTEXECUTION_BASIS_READ',
+    });
+    await expect(
+      port.readPreparationBasis(
+        {
+          ...reauthorized,
+          source: { ...reauthorized.source, executionKey: 'different-execution' },
+        },
+        io(),
+      ),
+    ).rejects.toThrow('PAPER_ADMISSION_EVIDENCE');
+    fake.payload = {
+      ...proof,
+      kind: 'PAPER_POSTEXECUTION_BASIS',
+      evidence: {
+        ...proof.evidence,
+        result: {
+          ...proof.evidence.result,
+          request: { ...proof.evidence.result.request, source: reauthorized.source },
+        },
+      },
+    };
+    await expect(port.readPreparationBasis(reauthorized, io())).rejects.toThrow(
+      'PAPER_ADMISSION_EVIDENCE',
+    );
+  } finally {
+    await port.close();
+  }
+});
+
 it('reads current preparation prerequisites with the historical basis in one transaction', async () => {
   const { request, proof } = await postexecutionProof();
   const original = JSON.parse(proof.evidence.result.certificate.text) as {

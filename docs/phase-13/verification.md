@@ -1,5 +1,45 @@
 # PHASE 13 verification
 
+## BLOCK 1 reservation reauthorization — 9 December 2026
+
+Starting HEAD `aa2b91a4e11c3ebd3d97762c117d02a5beb15567`. A unit RED
+reproduced the original certificate rejection after epoch rotation. The
+PostgreSQL RED on migration 80 rejected the current selector with
+`PAPER_ADMISSION_EVIDENCE` after the durable reservation receipt replayed
+successfully. SHA-256 values for the unit and native RED reports are
+`a45e943698054e3a9a7cd4f3bc37b7d5cd8711fe9ed7fb604dd650908a50d9a0` and
+`993fe9ee8f6a48fc5d5e6d2db3e246c7b5ceb4f1570bc2038200dd9c16bd46ab`.
+Earlier attempts reached fixture deadlines before exercising the defect and
+were retained separately. The final fixture uses the existing bounded setup
+hook and retains its operation deadlines and assertions.
+
+[Migration 81](../../packages/database/prisma/migrations/202612090001_paper_postexecution_reauthorization/migration.sql)
+checks the current request and locks its account permission epoch. It
+reconstructs the historic proof from the certificate's original selector.
+The Paper port independently checks that the selectors agree except for the
+epochs and verifies the original certificate at the original commitment time.
+The reservation, hold, Portfolio revision, financial rows and original expiry
+remain unchanged. The migration replaces one private function and preserves
+all existing functions' identities, owners and grants.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, the fresh schema test
+rejected the old and mixed epochs, recovered the same ACTIVE hold with both
+new epochs, and observed identical effect counts. The populated 80→81
+upgrade and redeploy kept the old reservation and all captured rows and ACLs.
+The newly compiled port recovered that reservation before and after a
+physical PostgreSQL restart, with identical receipt and book. The initial
+native GREEN report SHA-256 is
+`22922f60038ea40c03045dff7c865a6c75ef39ab2b1fdacfbc514e4effacd14c`.
+
+The targeted regression passed 3,061 cases in 129 files. It covered Paper,
+Portfolio, migration compatibility, historical harness reconstruction and
+native owner evidence.
+
+BLOCK 1 remains open. The authoritative release and UNKNOWN resolution,
+bounded server writer and one-use claim integration still require acceptance.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled. Independent GitHub CI remains open.
+
 ## Migration 80 reset, restart and acceptance evidence — 9 December 2026
 
 Starting HEAD `2461339777c8d48e33eca70ecf97c79ceb6c0872`. Eight RED cases

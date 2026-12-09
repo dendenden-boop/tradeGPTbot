@@ -350,7 +350,18 @@ function decodeBasis(
   requireReceipt(packet.receipt, key, request);
   const appliedAt = packet.event.timestamp;
   if (appliedAt > now) fail();
-  const verified = verifyCommitment(packet, request, appliedAt);
+  const proof = z.object({ request: z.unknown() }).parse(packet.evidence.result);
+  const historicalRequest = lookupPaperCurrentOrderRiskRequest(proof.request);
+  // PostgreSQL authorizes today's caller. The immutable certificate keeps
+  // its original epochs and is verified at the original commitment clock.
+  if (
+    canonical({
+      ...historicalRequest,
+      source: { ...historicalRequest.source, authorization: request.source.authorization },
+    }) !== canonical(request)
+  )
+    fail();
+  const verified = verifyCommitment(packet, historicalRequest, appliedAt);
   const basis = immutable({
     kind: 'PAPER_POSTEXECUTION_PREPARATION_BASIS' as const,
     receipt: packet.receipt,

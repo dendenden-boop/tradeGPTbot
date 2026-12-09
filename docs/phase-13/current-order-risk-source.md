@@ -195,6 +195,14 @@ privileges. The reader has no path to create attempts, reservations, grants,
 permits, dispatch or monetary effects. Publication requires the populated
 upgrade, redeploy, compiled restart, isolated reset and independent CI.
 
+[Migration 81](../../packages/database/prisma/migrations/202612090001_paper_postexecution_reauthorization/migration.sql)
+allows an authorized caller with current epochs to recover the original
+reservation after session or account permission rotation. PostgreSQL verifies
+current ownership and locks the current permission epoch. The certificate
+keeps its original epochs, and the port verifies its original proof at the
+original commitment time. Fresh Risk and START remain separately bounded by
+the current evidence and original reservation deadlines.
+
 ## Fresh Risk before successor preparation
 
 The private calculator takes a historical basis and a separately captured

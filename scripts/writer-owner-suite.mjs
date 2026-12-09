@@ -135,12 +135,12 @@ export async function prepareWriterOwnerClone({
           'SELECT migration_name,checksum FROM public._prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name',
         )
       ).rows;
-      assert.equal(migrations.length, 80);
+      assert.equal(migrations.length, 81);
       const migrationDigest = createHash('sha256').update(JSON.stringify(migrations)).digest('hex');
       result.push({
         database,
         oid: identity[0].oid,
-        migrations: 80,
+        migrations: 81,
         migrationDigest,
         nonBypassOwner: true,
         ownerOid: identity[0].owner_oid,
