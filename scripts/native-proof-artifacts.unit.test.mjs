@@ -255,9 +255,14 @@ it('actual gate accepts only complete artifacts from both isolated projects', as
         authenticatedRuntime: 'DELEGATED',
         authenticationHardening: 'DELEGATED',
         requiredAuthJob: 'Auth runtime and faults',
+        paperSuccessorExecutionSourceUpgradePreserved: true,
         ...(scope === 'owners'
           ? { requiredNativeJob: 'Native PostgreSQL and real services' }
-          : { requiredOwnerJob: 'Native migration owners', tests: 1432 }),
+          : {
+              requiredOwnerJob: 'Native migration owners',
+              tests: 1432,
+              paperSuccessorExecutionSourceResetValidated: true,
+            }),
       };
       await store(scope, 'integration', data);
       await store(scope, scope === 'owners' ? 'database-owners' : 'database', data);

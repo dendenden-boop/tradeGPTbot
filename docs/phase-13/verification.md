@@ -1,5 +1,38 @@
 # PHASE 13 verification
 
+## Migration 80 reset, restart and acceptance evidence — 9 December 2026
+
+Starting HEAD `2461339777c8d48e33eca70ecf97c79ceb6c0872`. Eight RED cases
+showed that the report validator could accept missing, false or out-of-scope
+migration 80 evidence. RED report SHA-256
+`37a251dbef99c3993e85e849fd99dbee7ddc0c04fc24533bbb3637a3acc77a13`.
+The validator now requires explicit upgrade evidence for every native database
+scope and reset evidence for cohorts, database-only and full proofs. Native
+migration owners delegate reset and Auth carries neither assertion. The existing
+workflow, native budgets and migration files are unchanged.
+
+A disposable native Windows PostgreSQL 17.11 cluster with `fsync=on` repeated
+populated upgrade and redeploy under a non-bypass migration owner. The fixture
+held one historical START without provenance and one new START with provenance.
+A freshly compiled Paper port read both saved STARTs before the PostgreSQL stop
+and after a physical restart. The journals, financial rows, routines and ACLs
+matched their pre-restart state. The deployed preview and the historical
+provenance guard passed their two selected PostgreSQL cases.
+
+The populated scratch database was then dropped, recreated, and deployed from
+all 80 migrations. The checks verified a new database identity, empty START,
+provenance and execution journals, the retained START fences, and the private
+read-route ACLs. The staging and successor writer remained absent. The
+lifecycle proof and PostgreSQL log SHA-256 values are
+`45767d72910dfb471a32b995be3f43eaca654ec37e1a63dc1061ac2cff3afa95` and
+`c4421e39ba3ecfcb6e90678fb12d9c5cd95cf6c33d13e9c06dc8f771fa8755b9`.
+
+The targeted regression passed all 3,057 cases in 128 files, including the
+eight evidence failures turned green and the end-to-end gate artifact check.
+
+PHASE 13 remains IN_PROGRESS. Independent GitHub CI remains open. PAPER/LIVE
+financial dispatch and positive native collateral credit remain disabled.
+
 ## Migration 80 exposes the private successor preview — 8 December 2026
 
 Starting HEAD `cf8c0fd3f185695c59870baf2bb36dba3faf51ed`. The RED contract

@@ -92,6 +92,8 @@ const full = {
   proofScope: 'full',
   authenticatedRuntime: 'PASS',
   authenticationHardening: 'PASS',
+  paperSuccessorExecutionSourceUpgradePreserved: true,
+  paperSuccessorExecutionSourceResetValidated: true,
 };
 const database = {
   status: 'PASS',
@@ -99,12 +101,40 @@ const database = {
   authenticatedRuntime: 'DELEGATED',
   authenticationHardening: 'DELEGATED',
   requiredAuthJob: 'Auth runtime and faults',
+  paperSuccessorExecutionSourceUpgradePreserved: true,
+  paperSuccessorExecutionSourceResetValidated: true,
 };
-const auth = { ...full, proofScope: 'auth' };
+const auth = {
+  status: 'PASS',
+  proofScope: 'auth',
+  authenticatedRuntime: 'PASS',
+  authenticationHardening: 'PASS',
+};
+const owners = {
+  ...database,
+  status: 'PARTIAL',
+  proofScope: 'owners',
+  ownerSuites: 'COMPLETE',
+  nativeCohorts: 'DELEGATED',
+  isolatedReset: 'DELEGATED',
+  requiredNativeJob: 'Native PostgreSQL and real services',
+  paperSuccessorExecutionSourceResetValidated: undefined,
+};
+const cohorts = {
+  ...database,
+  status: 'PARTIAL',
+  proofScope: 'cohorts',
+  ownerSuites: 'DELEGATED',
+  nativeCohorts: 'COMPLETE',
+  isolatedReset: 'PASS',
+  requiredOwnerJob: 'Native migration owners',
+};
 it.each([
   [full, 'full'],
   [database, 'database'],
   [auth, 'auth'],
+  [owners, 'owners'],
+  [cohorts, 'cohorts'],
 ])('accepts only a matching explicit report scope %#', (report, mode) => {
   expect(() => requireDatabaseProofReport(report, mode)).not.toThrow();
 });
@@ -121,6 +151,19 @@ it.each([
   [{ ...full, requiredAuthJob: 'Auth runtime and faults' }, 'full'],
   [full, 'unknown'],
 ])('rejects stale, partial or falsely complete report evidence %#', (report, mode) => {
+  expect(() => requireDatabaseProofReport(report, mode)).toThrow('INTEGRATION_PROOF_INCOMPLETE');
+});
+
+it.each([
+  [{ ...full, paperSuccessorExecutionSourceUpgradePreserved: undefined }, 'full'],
+  [{ ...database, paperSuccessorExecutionSourceResetValidated: false }, 'database'],
+  [{ ...owners, paperSuccessorExecutionSourceUpgradePreserved: 'true' }, 'owners'],
+  [{ ...owners, paperSuccessorExecutionSourceResetValidated: true }, 'owners'],
+  [{ ...cohorts, paperSuccessorExecutionSourceUpgradePreserved: false }, 'cohorts'],
+  [{ ...cohorts, paperSuccessorExecutionSourceResetValidated: undefined }, 'cohorts'],
+  [{ ...auth, paperSuccessorExecutionSourceUpgradePreserved: true }, 'auth'],
+  [{ ...auth, paperSuccessorExecutionSourceResetValidated: true }, 'auth'],
+])('rejects missing or out-of-scope migration 80 proof %#', (report, mode) => {
   expect(() => requireDatabaseProofReport(report, mode)).toThrow('INTEGRATION_PROOF_INCOMPLETE');
 });
 

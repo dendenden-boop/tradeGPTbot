@@ -101,6 +101,11 @@ and the successor preview must reject a START without provenance. The
 preview must never allocate liquidity, reserve funds, or post financial
 effects. The staging and writer fixtures remain isolated.
 
+Native database acceptance must explicitly report that the migration 80 upgrade
+preserved the existing data and ACLs. The Native migration owners job delegates
+reset to the native cohorts job. The cohorts, database-only and full proofs must
+report the completed reset. Standalone Auth evidence carries neither assertion.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is

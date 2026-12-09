@@ -43,6 +43,9 @@ export function requireDatabaseProofReport(report, mode) {
     (delegated
       ? report.requiredAuthJob !== 'Auth runtime and faults'
       : report.requiredAuthJob !== undefined) ||
+    report.paperSuccessorExecutionSourceUpgradePreserved !== (mode === 'auth' ? undefined : true) ||
+    report.paperSuccessorExecutionSourceResetValidated !==
+      (mode === 'auth' || mode === 'owners' ? undefined : true) ||
     (mode === 'auth' && report.tests !== undefined) ||
     (mode === 'owners' &&
       (report.ownerSuites !== 'COMPLETE' ||
