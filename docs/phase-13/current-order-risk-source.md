@@ -171,6 +171,370 @@ read reconciles the durable nonfinancial outcome. Abort/deadline/physical cleanu
 remain bounded; no slot is freed before transport settlement and no blind retry
 is introduced.
 
+## Historical preparation basis
+
+The private reader uses the original reservation key, origin request and
+stored target selector. It authenticates this selection through the existing
+restricted reconciliation path and reads the saved certificate, exact target
+command, book revision, commitment event and hold watermark in the same
+transaction. Only the original untouched CREATED target is in scope.
+The read rejects later attempt or execution evidence. A missing key returns
+no basis. A conflicting key, book, hold or certificate fails closed.
+
+The TypeScript port checks the saved Risk and Portfolio calculation at the
+original commitment timestamp, including the exact successor and zero
+postings. The result includes the original validity deadline and the verified
+Portfolio state. Exact replay after policy replacement keeps that historical
+deadline. A later preparation transaction must obtain fresh Risk, authority
+and source evidence. A lost read COMMIT returns uncertainty and permits only
+an explicit read after reconnect.
+
+Additive migration 73 installs the reader in the existing reconciliation RPC.
+The helper stays private to the migration owner. The RPC preserves its OID and
+privileges. The reader has no path to create attempts, reservations, grants,
+permits, dispatch or monetary effects. Publication requires the populated
+upgrade, redeploy, compiled restart, isolated reset and independent CI.
+
+[Migration 81](../../packages/database/prisma/migrations/202612090001_paper_postexecution_reauthorization/migration.sql)
+allows an authorized caller with current epochs to recover the original
+reservation after session or account permission rotation. PostgreSQL verifies
+current ownership and locks the current permission epoch. The certificate
+keeps its original epochs, and the port verifies its original proof at the
+original commitment time. Fresh Risk and START remain separately bounded by
+the current evidence and original reservation deadlines.
+
+## Fresh Risk before successor preparation
+
+The private calculator takes a historical basis and a separately captured
+current snapshot for the same untouched Spot BUY. The supported book head is
+the exact successor revision that contains the original hold. A replaced head,
+non-active reservation, changed rule identity, or missing position, order, cash
+or hold evidence fails closed. The historical Risk deadline and the database
+reservation expiry are checked independently. A fresh calculation cannot
+extend either.
+
+The calculator removes the exact matched target only from an in-memory copy
+used for the common budget projection. It reconciles the projected exposure,
+open orders, positions and spendable cash against the current snapshot that
+already includes the target. The common policy then rechecks current limits,
+rules, capabilities, loss, health, pauses, circuit state and market evidence.
+The retained debit must match the conservative price and rounded fee envelope.
+The calculation neither changes the frequency bucket nor writes another hold.
+
+The diagnostic PostgreSQL preflight uses the existing restricted
+reconciliation RPC. One bounded transaction holds the admission GLOBAL and
+tenant locks while it authenticates the original scope and authorization
+epochs. It takes shared locks on the stored execution's snapshot and trade
+partitions before locking catalog rows. The port authenticates the selected
+order, reservation, book, current policy heads, runtime observation and market
+publications while those locks are held. Both publications must bind the
+current rule and the same instrument. Missing heads, gaps and conflicting
+ticker observations fail closed.
+
+A later equivalent ticker observation leaves the selected book and trade clocks
+intact. The result expires at the earliest historical, reservation, rule,
+runtime or market deadline. A lost COMMIT returns uncertainty.
+
+The same transaction checks the current UTC loss head against the complete
+checkpoint linked to the reservation certificate. It revalidates the original
+funding flows and realized fees and folds up to 128 unconsumed snapshot events
+in memory. A gap, conflicting native mark, changed economic history, excess
+batch or day mismatch fails closed. The TypeScript port independently checks
+the projection and reprices the executed quantity. The successor hold leaves
+the book's economic balances intact. The result expires with its sources or
+at the UTC boundary and leaves the stored loss head and its cursor intact.
+
+The diagnostic now closes the tenant account and book inventory under the same
+locks. Each sibling book must match its authenticated pristine inventory, and
+the target must have the exact successor book and active hold. It rereads the
+intent frequency window and the issued capability, fixed to the model and the
+original deadline. A changed account, extra target draft, additional attempt,
+unrecognized reservation or replaced capability fails closed.
+
+The private Risk check builds the current snapshot and budget from these facts
+before COMMIT. It reprices the retained position, counts the stored successor
+order and debit once, subtracts unreflected holds from available cash and uses
+the current policy and loss evidence. The result identifies the existing order
+and reservation. A tightened policy can reject the check while the original
+hold stays active. The original deadline still bounds any result, and an
+uncertain COMMIT returns no result.
+
+## Durable successor PREPARED
+
+The PostgreSQL writer repeats the current capture under the same locks.
+It runs fixed database Risk arithmetic over current rules, market, loss,
+health and both policy heads. It verifies that the recomputed debit and notional
+match the original issuance and that the cash after the debit matches the
+current book. The proof binds the order, reservation, book revision, policies,
+runtime observation, market publications and loss projection. A direct RPC call
+through the restricted database role must pass this check too. TypeScript
+independently recomputes Risk and validates the `PREPARED` descriptor before
+COMMIT. A fresh result expires at the earliest verified deadline.
+
+The writer uses a private append-only journal for the exact reserved successor.
+Its `PREPARED` descriptor uses the existing attempt format and retains the
+original command, client ID, admission sequence, decision, reservation and
+expiry. The preparation key is permanent in this journal, and only one key can
+prepare an intent or reservation. Every read and replay reauthenticates current
+ownership and epochs. Exact replay returns the immutable descriptor even after
+the original rule or lease expires. An uncertain COMMIT returns no descriptor.
+The explicit read by the same key can recover a durable result after reconnect.
+
+The journal and its helpers are private to the migration owner. The existing
+pristine START and STOP handlers do not read this journal. PREPARED records no
+START event, transport permit, cash or Portfolio update. [Additive migration
+74](../../packages/database/prisma/migrations/202611290001_paper_postexecution_prepared/migration.sql)
+installs the journal and helpers through the two existing RPCs. Existing
+reservations gain no PREPARED history during deployment.
+
+## Durable successor START
+
+[Migration 75](../../packages/database/prisma/migrations/202611290002_paper_postexecution_start/migration.sql)
+installs an immutable `PREPARED` → `STARTED` transition in a separate journal.
+The journal starts empty on existing databases. It takes the
+reservation, preparation and START keys with the original order selector. It
+locks the same tenant and source data as preparation and reauthenticates the
+exact durable attempt. A new START recaptures market, policy, runtime, book and
+UTC loss evidence and repeats Risk against the retained reservation in the same
+transaction. The START clock must fall inside the original admission window and
+both the PREPARED and current proof deadlines. The command, book and debit must
+match the original attempt. The port independently verifies the current proof
+and derives the same revision-2 state before COMMIT.
+
+One permanent key can START the attempt. Exact replay and explicit read recover
+the original event and server clock even after rule retirement or expiry.
+Current ownership and authorization are required for either operation. A lost
+COMMIT returns uncertainty and requires explicit reconciliation. The START
+history carries no dispatch permit.
+
+## Successor NOT_SENT before START
+
+Additive [migration 76](../../packages/database/prisma/migrations/202611300001_paper_postexecution_not_sent/migration.sql)
+installs the pre-start barrier and leaves existing PREPARED and START history
+intact. It authenticates the exact durable PREPARED attempt and current
+ownership and authorization epochs before looking up the stop key. It
+records the server time, reason and
+revision-2 NOT_SENT state without requiring fresh Risk or a live admission
+lease. The reason records why the caller elected to stop this attempt.
+
+START and NOT_SENT use the same GLOBAL → tenant → user lock sequence and
+reciprocal insert guards under READ COMMITTED. An existing START blocks a
+stop. An existing stop blocks START before current Risk can return a policy or
+expiry error. Exact replay retains the original stop event and conflicting
+keys or reasons fail closed. Uncertain COMMIT grants no result and requires
+an explicit authorized read. The private Paper port independently derives
+the stop state from the authenticated PREPARED record before COMMIT. The
+reservation, debit and Portfolio hold are retained.
+
+## Successor UNKNOWN after a durable START
+
+[Migration 77](../../packages/database/prisma/migrations/202611300002_paper_postexecution_unknown/migration.sql)
+records `STARTED` → revision 3 `UNKNOWN` with reason `AFTER_START`. The request
+selects the exact reserved order, preparation key, START key and a permanent
+UNKNOWN key. The transaction authenticates the current tenant, target and
+authorization epochs and reads the original durable START under the existing
+tenant lock. PostgreSQL derives the event identity and timestamp. The original
+START time and command are retained. One attempt can record one UNKNOWN.
+
+Exact replay and explicit reconciliation recover the same event after rule
+retirement. A changed key or predecessor conflicts. NOT_SENT remains terminal.
+A lost START COMMIT reply calls for an exact START read. If it is missing,
+the UNKNOWN route returns no outcome and the reservation remains held. A lost
+UNKNOWN COMMIT reply calls for an explicit UNKNOWN read with the same key.
+
+The migration couples the attempt event with private reservation revision 2,
+the full UNKNOWN hold, the Portfolio evidence and outbox, and the next sealed
+book revision in one transaction. The common PAPER reservation row retains
+its original ACTIVE envelope and immutable debit. The private journal holds
+the operative UNKNOWN status, and the hold watermark fences the funds at the
+same event timestamp. The change creates no monetary posting or release.
+
+Historical reserve, preparation and START reads recover their original state.
+Historical preparation basis derives the old watermark from the verified
+reservation event. Fresh preparation rejects the newer UNKNOWN book head.
+The pristine reservation UNKNOWN route remains isolated from this cause.
+The private Paper port verifies the historical START and derives revision 3
+before COMMIT. Any future execution writer must consult the current journal
+state. A historical START replay has no permit.
+
+## Durable request before successor START
+
+Additive migration 78 binds a permanent START key to the authenticated PREPARED attempt before
+the worker attempts START. The request uses server time within the original
+admission window. Its immutable receipt grants no transport authority. The
+START writer rejects a request from its own transaction so the prerequisite
+must survive an independent COMMIT. Older attempts without a request retain
+the migration-77 behavior. [Migration 78](../../packages/database/prisma/migrations/202612030001_paper_postexecution_start_ambiguity/migration.sql)
+
+The private port's `recordReservedSuccessorStartRequest` writes the request
+in its own bounded database transaction. Reconciliation via
+`readReservedSuccessorStartRequest` reads the request and the exact durable START under the same
+tenant lock at READ COMMITTED. Losing the outbound COMMIT can leave the
+request with a missing START. Losing the server reply after COMMIT can leave
+the request with a confirmed START. An unresolved request blocks substitution
+and NOT_SENT, keeping the original reservation and hold in full. A request
+alone cannot establish that START was attempted. The read returns `null`
+for a missing request and `started: null` for a saved request with a missing
+START. The port validates the requested time inside the original lease,
+checks that a returned START follows the recorded request, and compares the
+two nested PREPARED packets before returning any state.
+
+## Successor UNKNOWN without a durable START
+
+Migration 78 adds an explicit recovery operation for the authenticated server actor. In
+one READ COMMITTED transaction it locks the tenant, verifies the exact
+independently committed request and reconciles the selected START key. If
+START has already committed, recovery rejects and the AFTER_START path
+remains authoritative. If START is missing, the ambiguity operation closes
+the handoff. Once it commits, the original START key and NOT_SENT cannot
+advance that attempt. A missing START read by itself has no side effects.
+
+The original PREPARED produces attempt revision 2 with `startedAt: null`
+and reason `AMBIGUOUS_START_COMMIT`. The same event advances the private
+reservation state and the Portfolio hold to UNKNOWN, seals the new book
+revision and records one outbox entry. The full debit stays reserved. A
+failed write rolls the whole transition back. Exact replay verifies the
+stored request, attempt and collateral chain before returning the committed
+result. `markReservedSuccessorUnknownWithoutStart` rederives revision 2 from
+the same PREPARED and the accepted request clock before COMMIT. An uncertain
+COMMIT returns no state. `readReservedSuccessorUnknownWithoutStart` recovers
+the durable outcome through a read transaction. Successor execution and
+independent CI remain acceptance work.
+
+## Calculation for a direct successor after START
+
+The internal `calculatePaperSuccessorStartedTransition` replays the accepted
+first transition at its original clock. It requires that order to be terminal
+with its reservation released. The input Portfolio must equal the resulting
+book plus exactly the successor's original unreflected quote hold, including
+all prior fill identities. It rejects a reused hold ID, insufficient cash,
+unknown collateral, and a change of account, instrument or model. The
+successor's reservation must follow the predecessor execution, and its
+START descriptor must be exact. The two certificates use independent
+sequence counters, so equality or ordering between those counters cannot
+establish lineage.
+
+The calculation requires an unused frame with a different trade ID and a
+strictly newer native book. Reissuing a trade or snapshot under a different
+publication cannot reset its allowance. Native sequences compare as integers
+without rounding. If both snapshots lack a native sequence, strictly advancing
+exchange times are required. The two historical modes cannot mix. A repeated
+adapter snapshot label is compatible with a strictly newer native sequence.
+
+The calculation derives new fills, postings, order progress and the exact
+remaining or released collateral with the existing Portfolio and debit math.
+A latency wait preserves the book and the full hold. The original first-order
+calculation retains its pristine-book checks. Scope is one direct Spot BUY on
+a new trade after a terminal predecessor. Continued execution after a partial
+fill, shared reuse of an existing trade, and further orders require separate
+durable inventory and allocation contracts.
+
+The calculation accepts content only. Before persisting any effects, the
+private writer must authenticate both attempts, check the exact current book,
+verify the committed request and START against the UNKNOWN and NOT_SENT
+barriers, re-evaluate current Risk and allocate the trade once. Permanent
+replay, postings, order progress, hold changes and recovery must commit in
+the same PostgreSQL transaction.
+
+## Native execution source diagnostic
+
+The [migration 80 SQL](../../packages/database/prisma/migrations/202612080002_paper_successor_execution_source/migration.sql)
+installs the previously isolated calculation and one read operation in the
+existing restricted reconciliation RPC. The existing caller authorization
+and lock order apply. The request contains only the durable selector. The operation
+requires a separately committed START request and its exact saved START.
+NOT_SENT and both UNKNOWN journals block the operation under the tenant lock.
+
+An insert trigger records the full ID of the outer PostgreSQL transaction
+alongside the new START event. The source requires that record and rejects
+the transaction that wrote it, including when START ran below a released
+savepoint. Rolling back START also rolls back the record. Historical STARTs
+without a record stay available through the existing reconciliation RPC.
+Migration 79 moves this journal and its insert trigger into the deployed
+schema. The read operation requires a record from that journal. Existing STARTs
+retain their historical read behavior and lack the provenance required for
+execution. The migration installs no new RPC.
+
+The read rechecks current Risk with the locked market, policy, runtime and
+UTC loss evidence. It reconstructs the sealed predecessor input, the current
+Portfolio, the original debit and live watermark, and both the original
+certificate market and current unused native trade. It rejects a trade
+already allocated by the predecessor writer. The result contains a deadline,
+the inputs and the effects derived independently by PostgreSQL. The SQL
+replays the predecessor, verifies the exact successor hold and checks native
+market sequence progression. It reuses the published Spot BUY calculation for
+the incremental fills, postings and reservation. It then adds the new cash
+and position amounts to the existing book, retaining its basis, fees and
+pending fill history. Waiting keeps the existing book and hold intact.
+
+The read operation conveys no allocation or financial authority. The staging
+and writer fixtures remain in isolated PostgreSQL tests and use the read to
+check both transaction boundaries before committing liquidity and effects together.
+
+## Successor liquidity claim before COMMIT
+
+The isolated staging fixture takes only the execution key and saved
+selectors. It obtains the authenticated source under the existing locks.
+A waiting result creates no claim. An eligible result records the execution,
+attempt, reservation, previous book revision, expected portfolio hash and
+native trade identity. Unique constraints cover the execution key, attempt,
+reservation and tenant/account/configuration/trade identity.
+
+The deferred PostgreSQL constraint requires the corresponding execution
+commit and the same native allocation, before and after frames, source
+clocks and calculated effects. It also invokes the existing financial
+validator. A failed check rolls back the claim with the transaction. The
+fixture installs after migration 80 in a disposable database. The
+claim alone cannot advance the order or consume the trade.
+
+## Atomic direct successor execution in PostgreSQL
+
+The [test-only writer](../../packages/database/test/fixtures/paper-successor-execution-writer.sql)
+installs after the claim in a disposable database. It admits one direct
+Spot BUY successor of a terminal pristine execution. The existing execution
+trigger writes the order history, fills, fees, balanced ledger postings, the
+reservation state, the Portfolio revision and the native allocation from the
+server-derived effects. The claim and those rows commit together. The
+deferred checks verify both executions against the same book history and
+match the accounting and allocation rows to the sealed receipts.
+
+The restricted RPC authenticates the current caller and locks the target
+before looking up the execution key. An exact replay returns the original
+receipt and effects without running live market admission again. A conflicting
+selector for the same key fails. Following a lost COMMIT reply, the caller
+can use the read RPC on a fresh connection with the exact selector. The
+original pristine receipt remains readable after the successor commits.
+
+The internal TypeScript port binds each response to the original selector.
+PostgreSQL checks the current authorization and returns the stored semantic
+selector without authorization epochs. Before COMMIT the port verifies both
+orders, recalculates the effects at the recorded execution time, and compares
+the order, reservation, Portfolio, fills, and accounting receipt with the
+response. Callers receive the immutable receipt after COMMIT. A lost COMMIT
+response returns an uncertain error. The separate read can recover the original
+receipt after the market evidence expires without repeating the write.
+
+The fixture proved one eligible fill path. [Migration 82](../../packages/database/prisma/migrations/202612090002_paper_successor_execution_commit/migration.sql)
+installs this writer behind the existing restricted server RPC. It seeds
+no enabled accounts. Both the activation and claim tables use forced tenant
+RLS and deny the runtime role direct access. There is no standalone staging
+route. A successful write consumes the unique attempt and reservation claim
+in the same transaction as the accounting, and a replay checks current
+authorization before reading the exact existing result. The private port
+has no application dispatch registration.
+
+[Migration 83](../../packages/database/prisma/migrations/202612100001_paper_successor_terminal_release/migration.sql)
+ties a terminal release to the exact original reservation and durable
+evidence. It accepts database-observed expiry before handoff, durable
+`NOT_SENT`, or a durable `UNKNOWN` with no execution claim or accounting
+effects under the admission lock. An unresolved handoff retains its hold.
+The terminal receipt and Portfolio tombstone commit together and fence
+further execution. The original risk reservation remains sealed history.
+An exact readback needs current authorization and makes no monetary write.
+Continuation after partial fills and independent CI remain acceptance work.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled.
+
 ## Acceptance boundary
 
 Tests cover genuine durable target authentication, count-once semantics, current

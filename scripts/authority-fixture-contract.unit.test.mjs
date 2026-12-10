@@ -100,7 +100,8 @@ it('retains every original authority assertion, reader/restart helper, cleanup a
         parent &&
         !(
           ts.isIfStatement(parent) &&
-          parent.expression.getText(script) === "proof.mode !== 'cohorts'"
+          parent.expression.getText(script) ===
+            "proof.mode !== 'cohorts' && proof.mode !== 'owner-upgrades'"
         )
       )
         parent = parent.parent;

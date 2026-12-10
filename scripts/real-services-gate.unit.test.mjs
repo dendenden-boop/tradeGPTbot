@@ -4,6 +4,24 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { requireRealServicesSuccess } from './real-services-gate.mjs';
 
+it('runs restricted-owner suites and populated upgrades on separate runners in the same window', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const matrix = workflow.slice(
+    workflow.indexOf('\n  native-owners:\n'),
+    workflow.indexOf('\n  auth:\n'),
+  );
+  expect(matrix).toContain('needs: native-window');
+  expect(matrix).toContain('fail-fast: false');
+  expect(matrix.match(/proof: owner-(?:suites|upgrades)/gu)).toEqual([
+    'proof: owner-suites',
+    'proof: owner-upgrades',
+  ]);
+  expect(matrix).toContain('CTP_NATIVE_WINDOW: ${{ needs.native-window.outputs.window }}');
+  expect(workflow.slice(workflow.indexOf('\n  docker:\n'))).toContain(
+    'path: test-results/native-gate/upgrades',
+  );
+});
+
 it('separates isolated native and container suites under a fail-closed required context', async () => {
   const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   expect(workflow).toContain('needs: [native, native-owners, auth, smoke, native-window]');
@@ -89,7 +107,7 @@ it('retains every suite and operation budget while bounding isolated CI jobs', a
   const gate = workflow.slice(workflow.indexOf('\n  docker:\n'));
   expect(native).toContain('timeout-minutes: 20');
   expect(native).toContain('run: pnpm test:integration --proof=cohorts');
-  expect(native).toContain('run: pnpm test:integration --proof=owners');
+  expect(native).toContain('run: pnpm test:integration --proof="$CTP_OWNER_PROOF"');
   expect(native).toContain('name: bootstrap-docker');
   expect(auth).toContain('timeout-minutes: 10');
   expect(auth).toContain('run: pnpm test:integration --proof=auth');
@@ -105,7 +123,10 @@ it('retains every suite and operation budget while bounding isolated CI jobs', a
   expect(gate).toContain('CTP_SMOKE_RESULT: ${{ needs.smoke.result }}');
   expect(gate).toContain('run: node scripts/real-services-gate.mjs');
   expect(workflow.match(/run: pnpm test:integration --proof=cohorts/gu) ?? []).toHaveLength(1);
-  expect(workflow.match(/run: pnpm test:integration --proof=owners/gu) ?? []).toHaveLength(1);
+  expect(workflow.match(/run: pnpm test:integration --proof="\$CTP_OWNER_PROOF"/gu)).toHaveLength(
+    1,
+  );
+  expect(workflow).not.toContain('run: pnpm test:integration --proof=owners');
   expect(workflow.match(/run: pnpm test:integration --proof=auth/gu) ?? []).toHaveLength(1);
   expect(workflow.match(/run: pnpm test:integration\n/gu) ?? []).toHaveLength(0);
   expect(workflow.match(/run: pnpm test:smoke/gu) ?? []).toHaveLength(1);

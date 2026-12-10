@@ -117,7 +117,7 @@ it.each([
   if (defect === 'wrong output') a[a.length - 1] = '--outputFile.json=../outside.json';
   expect(() => writerOwnerJobs(process.execPath, a, o)).toThrow();
 });
-it('clones only the owned owner database and verifies both actual71-migration/non-bypass databases', async () => {
+it('clones only the owned database and verifies both migration ledgers and non-bypass owners', async () => {
   const admin = { query: vi.fn(async () => ({ rows: [] })) },
     closed = [],
     verified = [],
@@ -139,7 +139,7 @@ it('clones only the owned owner database and verifies both actual71-migration/no
                 acl: [{ grantor: '77', grantee: '0', privilege: 'CONNECT', grantable: false }],
               },
             ]
-          : Array.from({ length: 72 }, (_, i) => ({
+          : Array.from({ length: 83 }, (_, i) => ({
               migration_name: String(i),
               checksum: 'a'.repeat(64),
             })),

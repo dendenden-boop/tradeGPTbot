@@ -1,5 +1,128 @@
 // Exact test-only restoration for historical harness reviews.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const basisReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-basis-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const preparedReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-prepared-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const startReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-start-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const stopReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-not-sent-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const unknownReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-unknown-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const startAmbiguityReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-start-ambiguity-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const startOriginReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-start-origin-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const successorSourceReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-execution-source-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const reauthorizationReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/postexecution-reauthorization-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const successorCommitReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-execution-commit-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const successorTerminalReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-terminal-release-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const terminalResetReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-terminal-release-reset-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
+const ownerWindowReview = JSON.parse(
+  readFileSync(new URL('./fixtures/owner-window-harness-review.json', import.meta.url), 'utf8'),
+);
+
+function restore(review, text, code) {
+  if (!review) return text;
+  const hash = (s) => createHash('sha256').update(s).digest('hex');
+  const original = hash(text);
+  if (original === review.predecessor) return text;
+  if (original !== review.current) throw Error(code);
+  for (const patch of [...review.patches].reverse()) {
+    if (text.split(patch.next).length !== 2) throw Error(code);
+    text = text.replace(patch.next, () => patch.old);
+  }
+  if (hash(text) !== review.predecessor) throw Error(code);
+  return text;
+}
+
+export function beforeOwnerWindowPartition(
+  file,
+  text,
+  code = 'PAPER_OWNER_WINDOW_REVIEW_REQUIRED',
+) {
+  return restore(ownerWindowReview[file], text, code);
+}
+
+export function beforePostexecutionBasisMigration(
+  file,
+  text,
+  code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
+) {
+  const reset = restore(
+    terminalResetReview[file],
+    beforeOwnerWindowPartition(file, text, code),
+    code,
+  );
+  const terminal = restore(successorTerminalReview[file], reset, code);
+  const reauthorization = restore(successorCommitReview[file], terminal, code);
+  const source = restore(reauthorizationReview[file], reauthorization, code);
+  const origin = restore(successorSourceReview[file], source, code);
+  const ambiguity = restore(startOriginReview[file], origin, code);
+  const unknown = restore(startAmbiguityReview[file], ambiguity, code);
+  const stop = restore(unknownReview[file], unknown, code);
+  const start = restore(stopReview[file], stop, code);
+  const prepared = restore(startReview[file], start, code);
+  const basis = restore(preparedReview[file], prepared, code);
+  return restore(basisReview[file], basis, code);
+}
+
 export const postexecutionMigrationReview = {
   'scripts/native-main-scopes.mjs': {
     predecessor: '70e1766879ac58d198a5eb650b84946286f2492f995b1d86fcb4bdd5f330cdd5',
@@ -154,6 +277,7 @@ export function beforePostexecutionMigration(
 ) {
   const review = postexecutionMigrationReview[file];
   if (!review || !text.includes('PAPER POSTEXECUTION migration72 acceptance')) return text;
+  text = beforePostexecutionBasisMigration(file, text, code);
   const hash = (s) => createHash('sha256').update(s).digest('hex');
   if (hash(text) !== review.current) throw Error(code);
   for (const patch of [...review.patches].reverse()) {

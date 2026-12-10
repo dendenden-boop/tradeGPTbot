@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { format, resolveConfig } from 'prettier';
 import { expect, it } from 'vitest';
 import { beforePaperAttemptJournal } from './paper-attempt-journal-legacy.mjs';
+import { beforeOwnerWindowPartition } from './paper-postexecution-migration-legacy.mjs';
 import { beforePublicMarketWriters } from './public-market-fixture-legacy.mjs';
 import { beforePreparedExecutionSource } from './prepared-execution-source-legacy.mjs';
 const path = 'packages/database/test/paper-admission.integration.test.ts';
@@ -195,10 +196,18 @@ it('retains the whole native runner, all owner/cohort assertions and1020s/480s/9
   expect(
     createHash('sha256')
       .update(
-        await format(legacyIntegrationProof(text('scripts/integration-proof.mjs')), {
-          ...(await resolveConfig('scripts/integration-proof.mjs')),
-          filepath: 'scripts/integration-proof.mjs',
-        }),
+        await format(
+          legacyIntegrationProof(
+            beforeOwnerWindowPartition(
+              'scripts/integration-proof.mjs',
+              text('scripts/integration-proof.mjs'),
+            ),
+          ),
+          {
+            ...(await resolveConfig('scripts/integration-proof.mjs')),
+            filepath: 'scripts/integration-proof.mjs',
+          },
+        ),
       )
       .digest('hex'),
   ).toBe('0b5859334fc36a31c68211e1bee7e26fbd487644d5621c16a0f6a5b5846f596e');
@@ -236,6 +245,18 @@ function legacyNativeRunner(source) {
 }
 
 function legacyIntegrationProof(source) {
+  // The separate successor source proof test pins both new predicates.
+  // Reconstruct only their reviewed additive block for this historical hash.
+  const successorEvidence = [
+    "    report.paperSuccessorExecutionSourceUpgradePreserved !== (mode === 'auth' ? undefined : true) ||",
+    '    report.paperSuccessorExecutionSourceResetValidated !==',
+    "      (mode === 'auth' || mode === 'owners' ? undefined : true) ||",
+    '',
+  ].join('\n');
+  if (source.split(successorEvidence).length !== 2) {
+    throw new Error('LEGACY_PROOF_SUCCESSOR_EVIDENCE_RECONSTRUCTION');
+  }
+  source = source.replace(successorEvidence, '');
   // The new scope-specific report branches are additive. Reconstruct the old
   // admission predicates exactly; the hash below still pins every legacy path.
   const start = source.indexOf("    (mode === 'auth' && report.tests !== undefined)");

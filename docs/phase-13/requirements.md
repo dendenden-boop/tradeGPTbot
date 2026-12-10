@@ -1,5 +1,145 @@
 # PHASE 13 requirements
 
+## Accepted migration 72 and the preparation basis
+
+Protected main at `5e9aa485a4bf47e6f5ca9b6975f42508b423c396` accepts
+the atomic reservation for one direct PAPER successor. The next read must
+recover the selected order, original certificate, reserved hold and exact
+Portfolio revision from storage before later preparation can use them.
+Unknown or conflicting evidence fails closed. This read preserves the
+original lease. Later preparation and execution require their own current
+authorization and Risk checks. Additive migration 73 packages the
+[basis contract](current-order-risk-source.md#historical-preparation-basis)
+for deployment. Its acceptance is separate from the published migration 72.
+
+The [fresh preparation Risk contract](current-order-risk-source.md#fresh-risk-before-successor-preparation)
+requires the existing order and debit to be counted once over the full current
+book. Its result stays bounded by the original reservation and Risk deadlines.
+An isolated PostgreSQL diagnostic now covers the historical hold, current
+authorization, controls, rule, policies, runtime, snapshot, trade and a bounded
+UTC loss projection in one transaction. The private check also verifies the
+closed tenant inventory, issued capability and current intent frequency and
+runs the common Risk calculation within that transaction. The [private
+PREPARED writer](current-order-risk-source.md#durable-successor-prepared)
+requires both the fixed PostgreSQL proof and the TypeScript verification for a
+fresh server result. It preserves the immutable attempt across key replay and
+provides a read to reconcile uncertain COMMIT. Additive migration 74 installs
+the new journal and keeps the existing reservation and attempt history intact.
+The [successor START journal](current-order-risk-source.md#durable-successor-start)
+records the current server clock only after fresh Risk and exact PREPARED
+verification inside the same transaction. It uses the earlier proof and
+admission deadlines as upper bounds and retains the reservation across replay
+and uncertainty. Additive migration 75 installs the journal without adding
+history for existing attempts.
+
+The [successor NOT_SENT barrier](current-order-risk-source.md#successor-not_sent-before-start)
+must serialize with START for the exact PREPARED attempt, retain the entire
+reservation and Portfolio hold, and support explicit authorized reconciliation
+after an uncertain stop COMMIT. Migration 76 must preserve populated PREPARED
+and START journals and retain the existing ownership and role grants.
+
+The [successor AFTER_START UNKNOWN transition](current-order-risk-source.md#successor-unknown-after-a-durable-start)
+requires an authenticated durable START. The attempt, effective private
+reservation state, Portfolio hold and book head must advance together and
+retain the full debit. Exact replay recovers the same committed outcome and
+historical reserve/PREPARED/START reads keep their original results. Migration
+77 must preserve populated PREPARED, START and NOT_SENT history and create an
+empty UNKNOWN journal.
+
+The [durable START request](current-order-risk-source.md#durable-request-before-successor-start)
+must bind one exact PREPARED attempt and START key. START must occur in a
+separate transaction. Readback must distinguish the request with and without
+a durable START, preserve collateral and reject an intervening NOT_SENT.
+The [ambiguity operation](current-order-risk-source.md#successor-unknown-without-a-durable-start)
+must atomically fence further START, retain the full reservation and write
+the UNKNOWN attempt and Portfolio hold. Migration 78 installs an explicit
+server recovery call, separate from the committed request. It must preserve
+the exact populated migration-77 history and install both journals empty.
+The private port must verify those journal replies before COMMIT, preserve
+the original request time on replay and expose a separate read after an
+uncertain COMMIT. Successor execution and independent CI remain required.
+
+The [direct successor calculation](current-order-risk-source.md#calculation-for-a-direct-successor-after-start)
+must preserve the terminal predecessor's exact Portfolio and fill history,
+accept only the successor's original hold and reject reused trade or snapshot
+evidence. The future private writer must verify current authorization, Risk,
+START and ambiguity barriers and atomically own liquidity, replay, postings,
+order progress and hold changes. The calculation itself grants no authority.
+
+The [native execution source diagnostic](current-order-risk-source.md#native-execution-source-diagnostic)
+must reconstruct the same calculation from server-owned storage. It requires
+earlier commits for both the START request and the exact START, blocks both
+UNKNOWN paths and NOT_SENT, rechecks current Risk, and verifies the live hold
+and unused native trade. The PostgreSQL calculation must agree with the
+TypeScript result on fills, postings, position basis, reservation changes,
+hold evidence and the resulting book.
+
+The [successor liquidity claim](current-order-risk-source.md#successor-liquidity-claim-before-commit)
+must be unique within its account and configuration and may commit only with
+matching durable accounting. Waiting and rolled-back execution attempts
+leave the trade unallocated. The [isolated successor writer](current-order-risk-source.md#atomic-direct-successor-execution-in-postgresql)
+must use the existing accounting trigger, preserve the predecessor receipt,
+and recover the exact committed successor from a fresh connection after a
+lost COMMIT reply. Its scope is one eligible Spot BUY on one direct successor.
+The isolated writer changes no deployed dispatch capability.
+
+The private TypeScript port must bind the durable selector and verify SQL
+effects before COMMIT. It must distinguish a waiting write from a missing
+reconciliation result and recover an uncertain COMMIT through the read RPC.
+Replay retains the original execution clock and current SQL authorization.
+
+Migration 79 must record the PostgreSQL transaction for a newly committed
+START. It must preserve existing journal rows and RPC definitions and leave
+old STARTs without inferred provenance. The storage and trigger stay private
+to the migration owner. The scope does not include installing an execution RPC.
+
+Migration 80 must deploy the two private calculation and source helpers and
+append only `PAPER_SUCCESSOR_EXECUTION_SOURCE_READ` to the restricted
+reconciliation RPC. It must preserve existing journal rows, grants and the
+write RPC. Historical STARTs must remain readable through reconciliation,
+and the successor preview must reject a START without provenance. The
+preview must never allocate liquidity, reserve funds, or post financial
+effects. The staging and writer fixtures remain isolated.
+
+Native database acceptance must explicitly report that the migration 80 upgrade
+preserved the existing data and ACLs. The Native migration owners job delegates
+reset to the native cohorts job. The cohorts, database-only and full proofs must
+report the completed reset. Standalone Auth evidence carries neither assertion.
+
+### BLOCK 1 authority and recovery
+
+Migration 81 must authenticate the current session and account under the
+admission locks, then verify the historical reservation using the epochs in its
+sealed certificate. Reauthorization preserves the exact reservation, hold,
+Portfolio revision, accounting effects and original deadlines. Fresh
+preparation and START still require current observations and Risk.
+
+| Established outcome                             | Required treatment                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Risk expired before issuing execution authority | No permit or dispatch. The accounting release must prove that no START request, virtual execution or unresolved handoff exists, or use a previously committed `NOT_SENT` result.                                                           |
+| Durable `NOT_SENT`                              | Reconcile the exact attempt and its stop event. Release the same hold only after an atomic forward fence prevents execution and the reservation is still supported. Replay must preserve that release.                                     |
+| `UNKNOWN` or ambiguous COMMIT                   | Preserve the hold and read the exact execution key. Recover a verified committed receipt if present. Resolve an absent receipt only using a durable fence under the same locks that excludes all accounting effects and further execution. |
+
+The successor executor must use a server-owned one-use claim for the exact
+START, reservation and trade. Before claiming, it must recheck current
+authorization, policy, market, controls, expiry and ambiguity barriers. The
+claim, Order, fills, fees, ledger and Portfolio collateral must commit
+together. Default deploy must leave financial PAPER/LIVE dispatch disabled.
+Migration 82 must start with an empty owner-managed activation table and keep
+the one-use claim private. Readback of a committed result must survive removal
+of activation, permission refresh and restart without taking another claim.
+
+Migration 83 must derive the release cause from server records under the
+same admission locks as execution. Its terminal receipt and the exact
+Portfolio hold tombstone must commit together. The release must leave
+Order, balances, fills, fees and the monetary ledger unchanged. Preserve
+the original risk reservation as sealed history. The release receipt and
+hold tombstone record the authoritative terminal outcome and fence further
+execution for that reservation. Provide exact readback after a lost
+COMMIT reply, with current authorization and without replaying the write.
+
+## Historical restricted-owner acceptance checkpoint
+
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is
 CI-only scope. It must preserve all49 native case bodies, the sequential native
 proof, published migrations1–71 and90/480/1020-second budgets; both actual raw

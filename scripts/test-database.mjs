@@ -4,6 +4,44 @@ import {
   verifyPaperPostexecutionStorage,
   verifyPaperPostexecutionUpgrade,
 } from './paper-postexecution-upgrade.mjs';
+import {
+  verifyPaperPostexecutionBasisStorage,
+  verifyPaperPostexecutionBasisUpgrade,
+} from './paper-postexecution-basis-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionPreparedUpgrade,
+  verifyPaperPostexecutionPreparedUpgrade,
+} from './paper-postexecution-prepared-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStartUpgrade,
+  verifyPaperPostexecutionStartUpgrade,
+} from './paper-postexecution-start-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStopUpgrade,
+  verifyPaperPostexecutionStopUpgrade,
+} from './paper-postexecution-not-sent-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionUnknownUpgrade,
+  verifyPaperPostexecutionUnknownUpgrade,
+} from './paper-postexecution-unknown-upgrade.mjs';
+import {
+  verifyCompiledPaperPostexecutionStartAmbiguityUpgrade,
+  verifyPaperPostexecutionStartAmbiguityUpgrade,
+} from './paper-postexecution-start-ambiguity-upgrade.mjs';
+import { verifyPaperPostexecutionStartOriginUpgrade } from './paper-postexecution-start-origin-upgrade.mjs';
+import { verifyPaperSuccessorExecutionSourceUpgrade } from './paper-successor-execution-source-upgrade.mjs';
+import {
+  verifyPaperPostexecutionReauthorizationStorage,
+  verifyPaperPostexecutionReauthorizationUpgrade,
+} from './paper-postexecution-reauthorization-upgrade.mjs';
+import {
+  verifyPaperSuccessorExecutionCommitStorage,
+  verifyPaperSuccessorExecutionCommitUpgrade,
+} from './paper-successor-execution-commit-upgrade.mjs';
+import {
+  verifyPaperSuccessorTerminalReleaseReset,
+  verifyPaperSuccessorTerminalReleaseUpgrade,
+} from './paper-successor-terminal-release-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -84,7 +122,7 @@ import {
   verifyPaperExecutionStartStorage,
 } from './paper-execution-start-upgrade.mjs';
 // END PAPER EXECUTION START IMPORT
-import { databaseProof } from './integration-proof.mjs';
+import { databaseProof, isOwnerProofScope, isSharedNativeScope } from './integration-proof.mjs';
 // BEGIN NATIVE PARTITION IMPORT
 import {
   nativeWindowIdentity,
@@ -145,7 +183,7 @@ import { bookUpgradeFixtureOperation } from '../packages/database/test/fixtures/
 
 const proof = databaseProof(process.argv.slice(2));
 // BEGIN NATIVE PARTITION WINDOW
-const nativeWindow = ['owners', 'cohorts'].includes(proof.mode)
+const nativeWindow = isSharedNativeScope(proof.mode)
   ? readNativeWindow(process.env.CTP_NATIVE_WINDOW, nativeWindowIdentity())
   : undefined;
 // END NATIVE PARTITION WINDOW
@@ -246,6 +284,17 @@ const expectedMigrations = [
   // BEGIN PAPER CURRENT ORDER RISK MIGRATION
   '202611150001_paper_current_order_risk',
   '202611240001_paper_postexecution_reservation',
+  '202611250001_paper_postexecution_preparation_basis',
+  '202611290001_paper_postexecution_prepared',
+  '202611290002_paper_postexecution_start',
+  '202611300001_paper_postexecution_not_sent',
+  '202611300002_paper_postexecution_unknown',
+  '202612030001_paper_postexecution_start_ambiguity',
+  '202612080001_paper_postexecution_start_origin',
+  '202612080002_paper_successor_execution_source',
+  '202612090001_paper_postexecution_reauthorization',
+  '202612090002_paper_successor_execution_commit',
+  '202612100001_paper_successor_terminal_release',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -1705,7 +1754,7 @@ async function runDatabaseProof() {
   );
 
   // BEGIN NATIVE PARTITION OWNER_WRAPPER
-  if (proof.mode !== 'cohorts') {
+  if (proof.mode !== 'cohorts' && proof.mode !== 'owner-upgrades') {
     // Run the complete physical certification contract against SECURITY DEFINER
     // functions owned by the non-BYPASSRLS migration owner as well as the fresh DB.
     await run(
@@ -2771,6 +2820,23 @@ async function runDatabaseProof() {
     // END PAPER EXECUTION COMMIT OWNER
   }
   // END NATIVE PARTITION OWNER_WRAPPER
+
+  if (proof.mode === 'owner-suites') {
+    remainingNativeBudget(nativeWindow);
+    outcome = {
+      ...outcome,
+      status: 'PARTIAL',
+      ownerSuites: 'COMPLETE',
+      populatedUpgrades: 'DELEGATED',
+      nativeCohorts: 'DELEGATED',
+      isolatedReset: 'DELEGATED',
+      requiredNativeJob: 'Native PostgreSQL and real services',
+      authenticatedRuntime: 'DELEGATED',
+      authenticationHardening: 'DELEGATED',
+      requiredAuthJob: 'Auth runtime and faults',
+    };
+    return;
+  }
 
   // Preserve a genuine published-35 receipt while a non-BYPASSRLS owner
   // backfills its immutable seal. FORCE RLS must not silently hide legacy rows.
@@ -4859,8 +4925,302 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   const postexecutionCompiled = await verifyCompiledPaperPostexecution(
     paperUpgrade,
     paperAdmissionEnvironment(databases[4]),
+    async () => {
+      const before = await capturePaperExecutionStartUpgrade(paperUpgrade);
+      await cp(
+        path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[72]),
+        path.join(paperMigrations, expectedMigrations[72]),
+        { recursive: true },
+      );
+      await migrate(databases[4], paperConfig, true);
+      await verifyPaperPostexecutionBasisUpgrade(paperUpgrade, before);
+      await migrate(databases[4], paperConfig, true);
+      await verifyPaperPostexecutionBasisUpgrade(paperUpgrade, before);
+    },
   );
   assert.equal(postexecutionCompiled.status, 'PASS');
+  assert.equal(postexecutionCompiled.preparationBasis, 'PASS');
+  const beforePostexecutionPrepared = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[73]),
+    path.join(paperMigrations, expectedMigrations[73]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionPreparedUpgrade(paperUpgrade, beforePostexecutionPrepared);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionPreparedUpgrade(paperUpgrade, beforePostexecutionPrepared);
+  const postexecutionPreparedCompiled = await verifyCompiledPaperPostexecutionPreparedUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  assert.equal(postexecutionPreparedCompiled.status, 'PASS');
+
+  const startSeedReport = 'test-results/paper-postexecution-start-pre75-tests.json';
+  await run(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./vitest.mjs', import.meta.resolve('vitest/package.json'))),
+      'run',
+      '--config',
+      'vitest.postexecution-start.config.ts',
+      '-t',
+      '^phase13 successor upgrade seed retains a real PREPARED attempt on migration 74$',
+      '--outputFile.json=' + startSeedReport,
+    ],
+    { env: paperAdmissionEnvironment(databases[4]), secrets, echo: true, timeoutMs: 90000 },
+  );
+  const startSeed = JSON.parse(await readFile(path.join(workspace, startSeedReport), 'utf8'));
+  assert.equal(startSeed.success, true);
+  assert.equal(startSeed.numPassedTests, 1);
+  assert.equal(startSeed.numFailedTests, 0);
+  assert.equal(startSeed.numPendingTests, 54);
+  const beforePostexecutionStart = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[74]),
+    path.join(paperMigrations, expectedMigrations[74]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartUpgrade(paperUpgrade, beforePostexecutionStart);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartUpgrade(paperUpgrade, beforePostexecutionStart);
+  const postexecutionStartCompiled = await verifyCompiledPaperPostexecutionStartUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  assert.equal(postexecutionStartCompiled.status, 'PASS');
+
+  const stopConfig = 'vitest.postexecution-not-sent.config.ts';
+  const runSuccessorFixture = async (config, report, count, total, testName) => {
+    await run(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./vitest.mjs', import.meta.resolve('vitest/package.json'))),
+        'run',
+        '--config',
+        config,
+        '--outputFile.json=' + report,
+        ...(testName ? ['-t', testName] : []),
+      ],
+      { env: paperAdmissionEnvironment(databases[4]), secrets, echo: true, timeoutMs: 90000 },
+    );
+    const reportData = JSON.parse(await readFile(path.join(workspace, report), 'utf8'));
+    assert.equal(reportData.success, true);
+    assert.equal(reportData.numPassedTests, count);
+    assert.equal(reportData.numFailedTests, 0);
+    assert.equal(reportData.numPendingTests, total - count);
+  };
+  await runSuccessorFixture(
+    stopConfig,
+    'test-results/paper-postexecution-stop-pre76-tests.json',
+    1,
+    56,
+    '^phase13 successor stop upgrade seed retains a genuine START on migration 75$',
+  );
+  const beforePostexecutionStop = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[75]),
+    path.join(paperMigrations, expectedMigrations[75]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStopUpgrade(paperUpgrade, beforePostexecutionStop);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStopUpgrade(paperUpgrade, beforePostexecutionStop);
+  const postexecutionStopCompiled = await verifyCompiledPaperPostexecutionStopUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  await runSuccessorFixture(stopConfig, 'test-results/paper-postexecution-stop-tests.json', 6, 56);
+
+  const beforePostexecutionUnknown = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[76]),
+    path.join(paperMigrations, expectedMigrations[76]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionUnknownUpgrade(paperUpgrade, beforePostexecutionUnknown);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionUnknownUpgrade(paperUpgrade, beforePostexecutionUnknown);
+  const postexecutionUnknownCompiled = await verifyCompiledPaperPostexecutionUnknownUpgrade(
+    paperUpgrade,
+    paperAdmissionEnvironment(databases[4]),
+  );
+  const unknownConfig = 'vitest.postexecution-unknown.config.ts';
+  await runSuccessorFixture(
+    unknownConfig,
+    'test-results/paper-postexecution-unknown-state-tests.json',
+    4,
+    59,
+    '^phase13 successor AFTER_START (?:atomically records|preserves historical|requires an exact|serializes competing)',
+  );
+  await runSuccessorFixture(
+    unknownConfig,
+    'test-results/paper-postexecution-unknown-recovery-tests.json',
+    4,
+    59,
+    '^phase13 successor AFTER_START (?:reconciles an uncertain|requires readback|cannot use|rolls back)',
+  );
+
+  const startAmbiguityConfig = 'vitest.postexecution-start-request.config.ts';
+  const beforeStartAmbiguity = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[77]),
+    path.join(paperMigrations, expectedMigrations[77]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartAmbiguityUpgrade(paperUpgrade, beforeStartAmbiguity);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartAmbiguityUpgrade(paperUpgrade, beforeStartAmbiguity);
+  const postexecutionStartAmbiguityCompiled =
+    await verifyCompiledPaperPostexecutionStartAmbiguityUpgrade(
+      paperUpgrade,
+      paperAdmissionEnvironment(databases[4]),
+    );
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-request-tests.json',
+      5,
+      62,
+      '^phase13 successor START request ',
+    );
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-ambiguity-state-tests.json',
+      3,
+      62,
+      '^phase13 successor START ambiguity (?:quarantines|serializes|requires)',
+    );
+    await runSuccessorFixture(
+      startAmbiguityConfig,
+      'test-results/paper-postexecution-start-ambiguity-recovery-tests.json',
+      3,
+      62,
+      '^phase13 successor START ambiguity (?:refuses|rolls back|reconciles)',
+    );
+  }
+
+  const beforeStartOrigin = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[78]),
+    path.join(paperMigrations, expectedMigrations[78]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);
+
+  const beforeSuccessorSource = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[79]),
+    path.join(paperMigrations, expectedMigrations[79]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionSourceUpgrade(paperUpgrade, beforeSuccessorSource);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionSourceUpgrade(paperUpgrade, beforeSuccessorSource);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-execution-source.config.ts',
+      'test-results/paper-successor-execution-source-deployed-tests.json',
+      1,
+      72,
+      '^phase13 migrated successor source reads one eligible execution without enabling the writer$',
+    );
+  }
+
+  const beforeReauthorization = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[80]),
+    path.join(paperMigrations, expectedMigrations[80]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionReauthorizationUpgrade(paperUpgrade, beforeReauthorization);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperPostexecutionReauthorizationUpgrade(paperUpgrade, beforeReauthorization);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.postexecution-basis.config.ts',
+      'test-results/paper-postexecution-reauthorization-tests.json',
+      1,
+      52,
+      '^phase13 successor basis authorization rotation recovers the same ACTIVE hold after both authorization epochs rotate$',
+    );
+  }
+
+  const beforeSuccessorCommit = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[81]),
+    path.join(paperMigrations, expectedMigrations[81]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionCommitUpgrade(paperUpgrade, beforeSuccessorCommit);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionCommitUpgrade(paperUpgrade, beforeSuccessorCommit);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-execution-source.config.ts',
+      'test-results/paper-successor-execution-commit-deployed-tests.json',
+      3,
+      72,
+      '^phase13 deployed successor writer denies|^phase13 successor execution source commits one eligible',
+    );
+    await runSuccessorFixture(
+      'vitest.successor-execution-source.config.ts',
+      'test-results/paper-successor-execution-commit-blocked-tests.json',
+      4,
+      72,
+      '^phase13 deployed successor writer (?:with expired Risk|respects|outer rollback)|^phase13 successor execution source rejects an AFTER_START ambiguity',
+    );
+  }
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-upgrade-seed.json',
+      1,
+      55,
+      '^phase13 terminal seed ',
+    );
+  }
+  const beforeTerminalRelease = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[82]),
+    path.join(paperMigrations, expectedMigrations[82]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorTerminalReleaseUpgrade(paperUpgrade, beforeTerminalRelease);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorTerminalReleaseUpgrade(paperUpgrade, beforeTerminalRelease);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-tests.json',
+      3,
+      55,
+      '^phase13 successor terminal (?:NOT_SENT|RISK_EXPIRED|unresolved handoff)',
+    );
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-unknown-tests.json',
+      2,
+      55,
+      '^phase13 successor terminal UNKNOWN_',
+    );
+  }
 
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
@@ -4938,20 +5298,27 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   assert.equal(lifecycleUpgrade.numPendingTests, 0);
 
   // BEGIN NATIVE PARTITION OWNER_REPORT
-  if (proof.mode === 'owners') {
+  if (isOwnerProofScope(proof.mode)) {
     remainingNativeBudget(nativeWindow);
-    // All 19 original owner suites and their assertions above have settled.
-    // This is explicitly incomplete: cohorts and both reset tails are required
-    // from another physical cluster before the combined gate can accept it.
+    // The upgrade chain has completed. Its independent CI lane delegates the
+    // fresh restricted-owner suites to the other runner in the same window.
     outcome = {
       ...outcome,
       status: 'PARTIAL',
-      ownerSuites: 'COMPLETE',
+      ownerSuites: proof.mode === 'owner-upgrades' ? 'DELEGATED' : 'COMPLETE',
+      populatedUpgrades: proof.mode === 'owner-upgrades' ? 'COMPLETE' : undefined,
       nativeCohorts: 'DELEGATED',
       isolatedReset: 'DELEGATED',
       requiredNativeJob: 'Native PostgreSQL and real services',
       paperPostexecutionUpgradePreserved: true,
       paperPostexecutionCompiled: postexecutionCompiled,
+      paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
+      paperPostexecutionStartCompiled: postexecutionStartCompiled,
+      paperPostexecutionStopCompiled: postexecutionStopCompiled,
+      paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
+      paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
+      paperPostexecutionStartOriginUpgradePreserved: true,
+      paperSuccessorExecutionSourceUpgradePreserved: true,
       authenticatedRuntime: 'DELEGATED',
       authenticationHardening: 'DELEGATED',
       requiredAuthJob: 'Auth runtime and faults',
@@ -5421,6 +5788,10 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   });
   // END PAPER CURRENT ORDER RISK RESET_ADMISSIONRESET
   await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });
+  await verifyPaperPostexecutionBasisStorage(admissionReset, false);
+  await verifyPaperSuccessorExecutionCommitStorage(admissionReset, false);
+  await verifyPaperSuccessorTerminalReleaseReset(admissionReset, false);
+  await verifyPaperPostexecutionReauthorizationStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
   // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET
@@ -5652,6 +6023,15 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     paperPostexecutionUpgradePreserved: true,
     paperPostexecutionResetValidated: true,
     paperPostexecutionCompiled: postexecutionCompiled,
+    paperPostexecutionPreparedCompiled: postexecutionPreparedCompiled,
+    paperPostexecutionStartCompiled: postexecutionStartCompiled,
+    paperPostexecutionStopCompiled: postexecutionStopCompiled,
+    paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,
+    paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,
+    paperPostexecutionStartOriginUpgradePreserved: true,
+    paperPostexecutionStartOriginResetValidated: true,
+    paperSuccessorExecutionSourceUpgradePreserved: true,
+    paperSuccessorExecutionSourceResetValidated: true,
     // END PAPER CURRENT ORDER RISK FLAGS
     // END PAPER CURRENT RISK FLAGS
     // END PAPER HISTORICAL INVENTORY FLAGS
@@ -5724,6 +6104,10 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperCurrentOrderRiskStorage(reset, { ownership: 'STORAGE_ONLY', empty: true });
   // END PAPER CURRENT ORDER RISK RESET_RESET
   await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });
+  await verifyPaperPostexecutionBasisStorage(reset, false);
+  await verifyPaperSuccessorExecutionCommitStorage(reset, false);
+  await verifyPaperSuccessorTerminalReleaseReset(reset, false);
+  await verifyPaperPostexecutionReauthorizationStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH
   // END PAPER EXECUTED VALUATION RESET_RESET
@@ -5887,7 +6271,7 @@ try {
   const reportName =
     proof.mode === 'auth'
       ? 'database-auth'
-      : proof.mode === 'owners'
+      : isOwnerProofScope(proof.mode)
         ? 'database-owners'
         : 'database';
   // END NATIVE PARTITION REPORT_NAME

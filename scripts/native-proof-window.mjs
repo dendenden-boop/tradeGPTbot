@@ -91,13 +91,14 @@ export function readNativeWindow(json, identity, now = Date.now()) {
   return window;
 }
 
-export function requireNativeWindowReports(owners, cohorts, window) {
+export function requireNativeWindowReports(owners, upgrades, cohorts, window) {
   requireWindow(window);
   const fail = () => {
     throw new Error('NATIVE_PROOFS_INCOMPLETE');
   };
   for (const [report, scope] of [
-    [owners, 'owners'],
+    [owners, 'owner-suites'],
+    [upgrades, 'owner-upgrades'],
     [cohorts, 'cohorts'],
   ]) {
     if (
@@ -124,13 +125,15 @@ export function requireNativeWindowReports(owners, cohorts, window) {
     )
       fail();
     if (
-      report.ownerSuites !== (scope === 'owners' ? 'COMPLETE' : 'DELEGATED') ||
+      report.ownerSuites !== (scope === 'owner-suites' ? 'COMPLETE' : 'DELEGATED') ||
+      report.populatedUpgrades !==
+        { 'owner-suites': 'DELEGATED', 'owner-upgrades': 'COMPLETE' }[scope] ||
       report.nativeCohorts !== (scope === 'cohorts' ? 'COMPLETE' : 'DELEGATED') ||
       report.isolatedReset !== (scope === 'cohorts' ? 'PASS' : 'DELEGATED')
     )
       fail();
   }
-  if (owners.project === cohorts.project) fail();
+  if (new Set([owners.project, upgrades.project, cohorts.project]).size !== 3) fail();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

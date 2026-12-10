@@ -1,0 +1,112 @@
+{
+  "scripts/cluster-isolated-evidence.mjs": {
+    "predecessor": "58d6f59eda0d1be57925ca524ffd602bf7fa0a41b4ce464ab32ea3396ab651a1",
+    "current": "a41851a1776f30deb61129c59927780023f86abfd7ea4e4839e744079a4d213c",
+    "patches": [
+      {
+        "old": "  assert.equal(proof.actors, 32);\n  // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n  // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n  // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n  // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n  assert.equal(proof.migrations, 79);\n  // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n  // END PAPER CURRENT RISK MIGRATION_COUNT\n  // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n  // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n  hex(proof.fixedRoleGraphHash);\n",
+        "next": "  assert.equal(proof.actors, 32);\n  // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n  // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n  // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n  // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n  assert.equal(proof.migrations, 80);\n  // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n  // END PAPER CURRENT RISK MIGRATION_COUNT\n  // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n  // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n  hex(proof.fixedRoleGraphHash);\n"
+      }
+    ]
+  },
+  "scripts/cluster-isolated-evidence.unit.test.mjs": {
+    "predecessor": "35b589a435f9d441899bca714eae058caffa32017e92c596c97461aec0a2439e",
+    "current": "a5de601ac36772dad2359167d5d2b679f6633c4d9275acd9d36910403fa3c678",
+    "patches": [
+      {
+        "old": "    actors: 32,\n    // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n    // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n    // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n    // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    migrations: 79,\n    // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    // END PAPER CURRENT RISK MIGRATION_COUNT\n    // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n    // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n    fixedRoleGraphHash: '3'.repeat(64),\n",
+        "next": "    actors: 32,\n    // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n    // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n    // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n    // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    migrations: 80,\n    // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    // END PAPER CURRENT RISK MIGRATION_COUNT\n    // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n    // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n    fixedRoleGraphHash: '3'.repeat(64),\n"
+      }
+    ]
+  },
+  "scripts/native-cluster-bootstrap.mjs": {
+    "predecessor": "37a3b2e1d7ae9b90ec7830f1271db6363ac35d53a7069657fd1f180bacb73459",
+    "current": "d1855fb2602de3fd0efd045ec2adafe5371504c249285a1a4a204357fa1c90f1",
+    "patches": [
+      {
+        "old": "        ).rows[0].n,\n        // BEGIN PAPER EXECUTED VALUATION SECONDARY_APPLIED_COUNT\n        // BEGIN PAPER HISTORICAL INVENTORY SECONDARY_COUNT\n        // BEGIN PAPER CURRENT RISK SECONDARY_COUNT\n        // BEGIN PAPER CURRENT ORDER RISK SECONDARY_COUNT\n        79,\n        // END PAPER CURRENT ORDER RISK SECONDARY_COUNT\n        // END PAPER CURRENT RISK SECONDARY_COUNT\n        // END PAPER HISTORICAL INVENTORY SECONDARY_COUNT\n        // END PAPER EXECUTED VALUATION SECONDARY_APPLIED_COUNT\n      );\n",
+        "next": "        ).rows[0].n,\n        // BEGIN PAPER EXECUTED VALUATION SECONDARY_APPLIED_COUNT\n        // BEGIN PAPER HISTORICAL INVENTORY SECONDARY_COUNT\n        // BEGIN PAPER CURRENT RISK SECONDARY_COUNT\n        // BEGIN PAPER CURRENT ORDER RISK SECONDARY_COUNT\n        80,\n        // END PAPER CURRENT ORDER RISK SECONDARY_COUNT\n        // END PAPER CURRENT RISK SECONDARY_COUNT\n        // END PAPER HISTORICAL INVENTORY SECONDARY_COUNT\n        // END PAPER EXECUTED VALUATION SECONDARY_APPLIED_COUNT\n      );\n"
+      },
+      {
+        "old": "      independentlyMigratedDatabases: [...allowed],\n      // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n      // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n      // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      migrations: 79,\n      // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      // END PAPER CURRENT RISK MIGRATION_COUNT\n      // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n      secondaryResets: {\n",
+        "next": "      independentlyMigratedDatabases: [...allowed],\n      // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n      // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n      // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      migrations: 80,\n      // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      // END PAPER CURRENT RISK MIGRATION_COUNT\n      // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n      secondaryResets: {\n"
+      }
+    ]
+  },
+  "scripts/native-migration-count.unit.test.mjs": {
+    "predecessor": "21970f4c210b99f25f1600e685dbc88aaf63c43926ee4407ab49291f4332ea36",
+    "current": "6ab8687d6e958ee01e59023394b83ea00e48e45c81b16d896e929d88a7f3da4a",
+    "patches": [
+      {
+        "old": "// PAPER POSTEXECUTION migration72 acceptance.\nimport { beforeEach, expect, it, vi } from 'vitest';\n// BEGIN PAPER HISTORICAL INVENTORY FIXTURE\n// BEGIN PAPER CURRENT RISK FIXTURE\nconst fixture = vi.hoisted(() => ({ count: 79, cloned: 0, inspections: [] }));\n// END PAPER CURRENT RISK FIXTURE\n// END PAPER HISTORICAL INVENTORY FIXTURE\nvi.mock('./owned-native-secondary.mjs', () => ({\n  inspectOwnedPostgres: async (project, port) => {\n    fixture.inspections.push([project, port]);\n",
+        "next": "// PAPER POSTEXECUTION migration72 acceptance.\nimport { beforeEach, expect, it, vi } from 'vitest';\n// BEGIN PAPER HISTORICAL INVENTORY FIXTURE\n// BEGIN PAPER CURRENT RISK FIXTURE\nconst fixture = vi.hoisted(() => ({ count: 80, cloned: 0, inspections: [] }));\n// END PAPER CURRENT RISK FIXTURE\n// END PAPER HISTORICAL INVENTORY FIXTURE\nvi.mock('./owned-native-secondary.mjs', () => ({\n  inspectOwnedPostgres: async (project, port) => {\n    fixture.inspections.push([project, port]);\n"
+      },
+      {
+        "old": "}));\nimport { bootstrapNativeCluster } from './native-cluster-bootstrap.mjs';\n\n// BEGIN PAPER HISTORICAL INVENTORY RESET\n// BEGIN PAPER CURRENT RISK RESET\nbeforeEach(() => Object.assign(fixture, { count: 79, cloned: 0, inspections: [] }));\n// END PAPER CURRENT RISK RESET\n// END PAPER HISTORICAL INVENTORY RESET\nfunction run(budget = 10000) {\n  const project = 'ctp-integration-900-aabbcc112233',\n    secondary = { project: project + '-secondary', port: 34002, containerId: 'b'.repeat(64) },\n",
+        "next": "}));\nimport { bootstrapNativeCluster } from './native-cluster-bootstrap.mjs';\n\n// BEGIN PAPER HISTORICAL INVENTORY RESET\n// BEGIN PAPER CURRENT RISK RESET\nbeforeEach(() => Object.assign(fixture, { count: 80, cloned: 0, inspections: [] }));\n// END PAPER CURRENT RISK RESET\n// END PAPER HISTORICAL INVENTORY RESET\nfunction run(budget = 10000) {\n  const project = 'ctp-integration-900-aabbcc112233',\n    secondary = { project: project + '-secondary', port: 34002, containerId: 'b'.repeat(64) },\n"
+      },
+      {
+        "old": "  });\n  return { promise, migrated, observed, closed };\n}\n// BEGIN PAPER HISTORICAL INVENTORY TITLE\n// BEGIN PAPER CURRENT RISK TITLE\nit('checks migration79 in all four secondary ledgers before starting actor cloning', async () => {\n  // END PAPER CURRENT RISK TITLE\n  // END PAPER HISTORICAL INVENTORY TITLE\n  const f = run();\n  await expect(f.promise).rejects.toThrow('TEST_ONLY_ACTOR_CLONE_BOUNDARY');\n  expect(f.migrated).toHaveLength(4);\n",
+        "next": "  });\n  return { promise, migrated, observed, closed };\n}\n// BEGIN PAPER HISTORICAL INVENTORY TITLE\n// BEGIN PAPER CURRENT RISK TITLE\nit('checks migration80 in all four secondary ledgers before starting actor cloning', async () => {\n  // END PAPER CURRENT RISK TITLE\n  // END PAPER HISTORICAL INVENTORY TITLE\n  const f = run();\n  await expect(f.promise).rejects.toThrow('TEST_ONLY_ACTOR_CLONE_BOUNDARY');\n  expect(f.migrated).toHaveLength(4);\n"
+      },
+      {
+        "old": "  expect(f.migrated).toHaveLength(1);\n  expect(f.observed).toEqual(f.migrated);\n  expect(f.closed).toEqual(f.migrated);\n  expect(fixture.cloned).toBe(0);\n});\nit.each([74, 75, 76, 77, 78])(\n  'rejects a secondary ledger at migration %i before cloning any actor',\n  async (count) => {\n    fixture.count = count;\n    const f = run();\n    await expect(f.promise).rejects.toThrow();\n",
+        "next": "  expect(f.migrated).toHaveLength(1);\n  expect(f.observed).toEqual(f.migrated);\n  expect(f.closed).toEqual(f.migrated);\n  expect(fixture.cloned).toBe(0);\n});\nit.each([74, 75, 76, 77, 78, 79])(\n  'rejects a secondary ledger at migration %i before cloning any actor',\n  async (count) => {\n    fixture.count = count;\n    const f = run();\n    await expect(f.promise).rejects.toThrow();\n"
+      }
+    ]
+  },
+  "scripts/registry-domain-evidence.unit.test.mjs": {
+    "predecessor": "565f5a8cd005b6b934c77a4046cd13fc72471689fa76f2f27135374f7f30ce05",
+    "current": "fd4c05eaeab32b1f0521678e32d61a4a5b5ffba69e0e2e93a921974a0039067c",
+    "patches": [
+      {
+        "old": "    roleCatalogAfter: { primary: 'c'.repeat(64), secondary: 'd'.repeat(64) },\n    roleIsolation: { independent: true, probeRolesRemoved: true },\n    actors: 32,\n    // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n    // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    migrations: 79,\n    // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    // END PAPER CURRENT RISK MIGRATION_COUNT\n    fixedRoleGraphHash: 'e'.repeat(64),\n    registryIndependence: globalThis.structuredClone(evidence),\n    independentlyMigratedDatabases: [\n",
+        "next": "    roleCatalogAfter: { primary: 'c'.repeat(64), secondary: 'd'.repeat(64) },\n    roleIsolation: { independent: true, probeRolesRemoved: true },\n    actors: 32,\n    // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n    // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    migrations: 80,\n    // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n    // END PAPER CURRENT RISK MIGRATION_COUNT\n    fixedRoleGraphHash: 'e'.repeat(64),\n    registryIndependence: globalThis.structuredClone(evidence),\n    independentlyMigratedDatabases: [\n"
+      }
+    ]
+  },
+  "scripts/test-database.mjs": {
+    "predecessor": "64c99b85601127134800d7bbc79e58222a9d348c96e17a062ee35bda2063f6b4",
+    "current": "990bd1b637812d4262ae7b3a258c81a952e49c127ab5e95e194140829ed923af",
+    "patches": [
+      {
+        "old": "} from './paper-postexecution-start-ambiguity-upgrade.mjs';\nimport {\n  verifyPaperPostexecutionStartOriginReset,\n  verifyPaperPostexecutionStartOriginUpgrade,\n} from './paper-postexecution-start-origin-upgrade.mjs';\n// BEGIN WRITER OWNER PARTITIONS IMPORT\nimport { performance } from 'node:perf_hooks';\nimport { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';\n// END WRITER OWNER PARTITIONS IMPORT\n// BEGIN PAPER CURRENT ORDER RISK IMPORT\n",
+        "next": "} from './paper-postexecution-start-ambiguity-upgrade.mjs';\nimport {\n  verifyPaperPostexecutionStartOriginReset,\n  verifyPaperPostexecutionStartOriginUpgrade,\n} from './paper-postexecution-start-origin-upgrade.mjs';\nimport {\n  verifyPaperSuccessorExecutionSourceStorage,\n  verifyPaperSuccessorExecutionSourceUpgrade,\n} from './paper-successor-execution-source-upgrade.mjs';\n// BEGIN WRITER OWNER PARTITIONS IMPORT\nimport { performance } from 'node:perf_hooks';\nimport { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';\n// END WRITER OWNER PARTITIONS IMPORT\n// BEGIN PAPER CURRENT ORDER RISK IMPORT\n"
+      },
+      {
+        "old": "  '202611290002_paper_postexecution_start',\n  '202611300001_paper_postexecution_not_sent',\n  '202611300002_paper_postexecution_unknown',\n  '202612030001_paper_postexecution_start_ambiguity',\n  '202612080001_paper_postexecution_start_origin',\n  // END PAPER CURRENT ORDER RISK MIGRATION\n  // END PAPER CURRENT RISK MARKET MIGRATION\n  // END PAPER CURRENT RISK MIGRATION\n  // END PAPER HISTORICAL INVENTORY MIGRATION\n  // END PAPER EXECUTED VALUATION MIGRATION\n",
+        "next": "  '202611290002_paper_postexecution_start',\n  '202611300001_paper_postexecution_not_sent',\n  '202611300002_paper_postexecution_unknown',\n  '202612030001_paper_postexecution_start_ambiguity',\n  '202612080001_paper_postexecution_start_origin',\n  '202612080002_paper_successor_execution_source',\n  // END PAPER CURRENT ORDER RISK MIGRATION\n  // END PAPER CURRENT RISK MARKET MIGRATION\n  // END PAPER CURRENT RISK MIGRATION\n  // END PAPER HISTORICAL INVENTORY MIGRATION\n  // END PAPER EXECUTED VALUATION MIGRATION\n"
+      },
+      {
+        "old": "  await migrate(databases[4], paperConfig, true);\n  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);\n  await migrate(databases[4], paperConfig, true);\n  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);\n\n  // Restore a genuinely populated published-19 format before applying any\n  // lifecycle migration. The acceptance fixture uses actual atomic issuance;\n  // neither its certificates nor its reservations are empty placeholders.\n  const lifecyclePrior = await mkdtemp(path.join(workspace, '.cache', 'db-lifecycle-upgrade-'));\n  const lifecycleMigrations = path.join(lifecyclePrior, 'migrations');\n",
+        "next": "  await migrate(databases[4], paperConfig, true);\n  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);\n  await migrate(databases[4], paperConfig, true);\n  await verifyPaperPostexecutionStartOriginUpgrade(paperUpgrade, beforeStartOrigin);\n\n  const beforeSuccessorSource = await capturePaperExecutionStartUpgrade(paperUpgrade);\n  await cp(\n    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[79]),\n    path.join(paperMigrations, expectedMigrations[79]),\n    { recursive: true },\n  );\n  await migrate(databases[4], paperConfig, true);\n  await verifyPaperSuccessorExecutionSourceUpgrade(paperUpgrade, beforeSuccessorSource);\n  await migrate(databases[4], paperConfig, true);\n  await verifyPaperSuccessorExecutionSourceUpgrade(paperUpgrade, beforeSuccessorSource);\n\n  if (proof.mode !== 'cohorts') {\n    await runSuccessorFixture(\n      'vitest.successor-execution-source.config.ts',\n      'test-results/paper-successor-execution-source-deployed-tests.json',\n      1,\n      68,\n      '^phase13 migrated successor source reads one eligible execution without enabling the writer$',\n    );\n  }\n\n  // Restore a genuinely populated published-19 format before applying any\n  // lifecycle migration. The acceptance fixture uses actual atomic issuance;\n  // neither its certificates nor its reservations are empty placeholders.\n  const lifecyclePrior = await mkdtemp(path.join(workspace, '.cache', 'db-lifecycle-upgrade-'));\n  const lifecycleMigrations = path.join(lifecyclePrior, 'migrations');\n"
+      },
+      {
+        "old": "      paperPostexecutionStartCompiled: postexecutionStartCompiled,\n      paperPostexecutionStopCompiled: postexecutionStopCompiled,\n      paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,\n      paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,\n      paperPostexecutionStartOriginUpgradePreserved: true,\n      authenticatedRuntime: 'DELEGATED',\n      authenticationHardening: 'DELEGATED',\n      requiredAuthJob: 'Auth runtime and faults',\n    };\n    return;\n",
+        "next": "      paperPostexecutionStartCompiled: postexecutionStartCompiled,\n      paperPostexecutionStopCompiled: postexecutionStopCompiled,\n      paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,\n      paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,\n      paperPostexecutionStartOriginUpgradePreserved: true,\n      paperSuccessorExecutionSourceUpgradePreserved: true,\n      authenticatedRuntime: 'DELEGATED',\n      authenticationHardening: 'DELEGATED',\n      requiredAuthJob: 'Auth runtime and faults',\n    };\n    return;\n"
+      },
+      {
+        "old": "  await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });\n  await verifyPaperPostexecutionBasisStorage(admissionReset, false);\n  await verifyPaperPostexecutionPreparedStorage(admissionReset, false);\n  await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);\n  await verifyPaperPostexecutionStartOriginReset(admissionReset, false);\n  // END PAPER CURRENT RISK RESET_UPGRADE\n  // END PAPER HISTORICAL INVENTORY RESET_UPGRADE\n  // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET\n  // END PAPER STARTED RISK RESET_AFTER\n  await admissionReset.end();\n",
+        "next": "  await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });\n  await verifyPaperPostexecutionBasisStorage(admissionReset, false);\n  await verifyPaperPostexecutionPreparedStorage(admissionReset, false);\n  await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);\n  await verifyPaperPostexecutionStartOriginReset(admissionReset, false);\n  await verifyPaperSuccessorExecutionSourceStorage(admissionReset, false);\n  // END PAPER CURRENT RISK RESET_UPGRADE\n  // END PAPER HISTORICAL INVENTORY RESET_UPGRADE\n  // END PAPER EXECUTED VALUATION RESET_ADMISSIONRESET\n  // END PAPER STARTED RISK RESET_AFTER\n  await admissionReset.end();\n"
+      },
+      {
+        "old": "    paperPostexecutionStopCompiled: postexecutionStopCompiled,\n    paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,\n    paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,\n    paperPostexecutionStartOriginUpgradePreserved: true,\n    paperPostexecutionStartOriginResetValidated: true,\n    // END PAPER CURRENT ORDER RISK FLAGS\n    // END PAPER CURRENT RISK FLAGS\n    // END PAPER HISTORICAL INVENTORY FLAGS\n    // END PAPER EXECUTED VALUATION REPORT\n    // END PAPER STARTED RISK FLAGS\n",
+        "next": "    paperPostexecutionStopCompiled: postexecutionStopCompiled,\n    paperPostexecutionUnknownCompiled: postexecutionUnknownCompiled,\n    paperPostexecutionStartAmbiguityCompiled: postexecutionStartAmbiguityCompiled,\n    paperPostexecutionStartOriginUpgradePreserved: true,\n    paperPostexecutionStartOriginResetValidated: true,\n    paperSuccessorExecutionSourceUpgradePreserved: true,\n    paperSuccessorExecutionSourceResetValidated: true,\n    // END PAPER CURRENT ORDER RISK FLAGS\n    // END PAPER CURRENT RISK FLAGS\n    // END PAPER HISTORICAL INVENTORY FLAGS\n    // END PAPER EXECUTED VALUATION REPORT\n    // END PAPER STARTED RISK FLAGS\n"
+      },
+      {
+        "old": "  await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });\n  await verifyPaperPostexecutionBasisStorage(reset, false);\n  await verifyPaperPostexecutionPreparedStorage(reset, false);\n  await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);\n  await verifyPaperPostexecutionStartOriginReset(reset, false);\n  // END PAPER CURRENT RISK RESET_FRESH\n  // END PAPER HISTORICAL INVENTORY RESET_FRESH\n  // END PAPER EXECUTED VALUATION RESET_RESET\n  // END PAPER STARTED RISK RESET_FRESH\n  assert.equal((await reset.query('SELECT count(*)::int n FROM \"user\"')).rows[0].n, 0);\n",
+        "next": "  await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });\n  await verifyPaperPostexecutionBasisStorage(reset, false);\n  await verifyPaperPostexecutionPreparedStorage(reset, false);\n  await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);\n  await verifyPaperPostexecutionStartOriginReset(reset, false);\n  await verifyPaperSuccessorExecutionSourceStorage(reset, false);\n  // END PAPER CURRENT RISK RESET_FRESH\n  // END PAPER HISTORICAL INVENTORY RESET_FRESH\n  // END PAPER EXECUTED VALUATION RESET_RESET\n  // END PAPER STARTED RISK RESET_FRESH\n  assert.equal((await reset.query('SELECT count(*)::int n FROM \"user\"')).rows[0].n, 0);\n"
+      }
+    ]
+  },
+  "scripts/test-integration.mjs": {
+    "predecessor": "322ad1900be8f7b491e740cdf39c851530b1956c6ac5f5b2497f436e7ac6c6ab",
+    "current": "facdaef49239c55d2702d1961ecd837175d6be96d42ad59966694bb364036ab6",
+    "patches": [
+      {
+        "old": "      databaseReport.nativeClusterIsolation?.actors !== 32 ||\n      // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n      // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n      // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      databaseReport.nativeClusterIsolation?.migrations !== 79 ||\n      // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      // END PAPER CURRENT RISK MIGRATION_COUNT\n      // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n      ['admission', 'startedExecution', 'nativeAdmission'].some(\n",
+        "next": "      databaseReport.nativeClusterIsolation?.actors !== 32 ||\n      // BEGIN PAPER EXECUTED VALUATION MIGRATION_COUNT\n      // BEGIN PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // BEGIN PAPER CURRENT RISK MIGRATION_COUNT\n      // BEGIN PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      databaseReport.nativeClusterIsolation?.migrations !== 80 ||\n      // END PAPER CURRENT ORDER RISK MIGRATION_COUNT\n      // END PAPER CURRENT RISK MIGRATION_COUNT\n      // END PAPER HISTORICAL INVENTORY MIGRATION_COUNT\n      // END PAPER EXECUTED VALUATION MIGRATION_COUNT\n      ['admission', 'startedExecution', 'nativeAdmission'].some(\n"
+      }
+    ]
+  }
+}

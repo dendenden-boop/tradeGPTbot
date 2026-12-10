@@ -1,5 +1,1366 @@
 # PHASE 13 verification
 
+## BLOCK 1 owner proof shared window — 10 December 2026
+
+At `8b39b8c350f5f1649253b90970e50240fbc0d401`, the push owner proof
+finished 766.216 seconds into the shared 1,020-second window. In PR #81,
+the same fresh owner suites and writer proof reached 707.707 seconds.
+That left 312.293 seconds for the remaining serial work. The PR reached
+the end of the deployed-writer cases at 1,002.701 seconds and then reported
+`NATIVE_WINDOW_EXPIRED` before the late writer and terminal-release
+proofs completed. Auth, the PostgreSQL cohorts and reset passed on this
+SHA. [Push Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48598635511) ·
+[PR owner failure](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48598650413/job/149344748172).
+
+The local correction assigns the 24 fresh restricted-owner suites and
+the complete populated-upgrade chain to two hosted matrix legs. Each
+leg uses its own Compose project and PostgreSQL cluster and receives the
+same run, attempt, tested SHA and absolute deadline from `native-window`.
+The historical upgrade and redeploy steps still run in their existing
+order, with all original assertions and operation budgets. The native
+cohort, Auth and Docker scopes retain their coverage. The required
+Real services gate requires both matrix artifacts and validates all
+three native scopes, distinct project identities and the original
+deadline. The unsplit `--proof=owners` entry point is still available.
+
+The new workflow contract failed against the old single-runner layout.
+The focused regression passed 166 tests after partitioning. The first
+full local run exposed two old assertions about the invocation and owner
+wrapper. Their checks now pin the new workflow and exact scope restriction.
+The historical invocation hash and deadline assertions still pass. The
+final frozen-install regression passed all 6,873 unit and 41 HTTP tests.
+Prisma schema validation, build, formatting, documentation, lint and
+typecheck passed.
+
+| Local evidence             | SHA-256                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| Single-runner contract RED | `1da48eebbaa92b38a6fa177ac5169cf70fad97450861fa759b9e1b78b78c20c5` |
+| Focused regression         | `9eb2f7b91eb6b84ea6561c5ce8239cdede6a0027d0748e77e1d0c2eb7036f159` |
+| First full unit run        | `908c3f92d1114f398bfb74e6f4d6a8a6103c841faefcda059bbd49b36f3e4b44` |
+| Final unit                 | `f79bdbd2d5e98ebcdf46b40ff8bea6cf433c4e0c77d34847b8126ba294126cd7` |
+| Final HTTP                 | `83750d1095a1950683643d553f05babb8a743f0376eeef0fc23d09e7a62ed102` |
+
+Docker was unavailable on the local host. Completion of both hosted
+matrix legs inside the original window still needs independent CI.
+BLOCK 1 stays on HOLD.
+
+## BLOCK 1 independent CI and migration 83 reset — 10 December 2026
+
+[Draft PR #81](https://github.com/dendenden-boop/tradeGPTbot/pull/81) tests
+`9a52f02c503b8144c15325265f38641ab4b7434e`. The PR test tree matches the
+published source tree. Both Platform runs completed RED. Ubuntu and Windows
+each passed 6,853 unit and 41 HTTP tests. Both runs passed the Docker smoke
+job, all 24 restricted-owner suites, the new reauthorization, writer and
+terminal-release cases, and all 1,528 PostgreSQL cases before reset.
+Both CodeQL workflows and the separate security check passed.
+All 14 artifact ZIPs matched their advertised SHA-256 digests.
+[Push Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542052659) ·
+[PR Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542215488) ·
+[Push CodeQL](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542052533) ·
+[PR CodeQL](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542215310).
+
+Both Auth and PostgreSQL jobs failed their reset assertion because the
+historical PREPARED journal verifier expected the exact pre-83 trigger
+inventory. The valid `successor_terminal_preparation` guard added by
+migration 83 appeared as an extra trigger. The aggregate Real services and
+Docker gate correctly failed. The local PostgreSQL RED reproduced the same
+assertion after dropping and redeploying an isolated fixture database.
+
+The local runner now supplies the explicit migration 83 trigger inventory
+to both reset paths. The historical checks retain their exact expectations
+at the earlier migration cuts. The new check requires all seven terminal
+guards on their specified relations with exact names, trigger function,
+event, enabled status and timing. Native PostgreSQL 17.11 with `fsync=on`
+recreated the fixture database and applied all 83 migrations. The verifier
+passed, rejected a disabled guard, and passed again after rollback. The
+focused migration, historical harness and proof regression passed 118
+tests. This correction changes validation and evidence only.
+
+| Local reset evidence                          | SHA-256                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------ |
+| PostgreSQL RED                                | `47d1ffa8d09b55fcd1121f92fba00b60a17537c39266501a59cde4a035af5654` |
+| PostgreSQL GREEN and disabled-guard rejection | `93f68b4b92aac4f4cc75124d6ae166c12f8ea920aa7b7cbde6e455a790b33b64` |
+| Focused regression                            | `0ff2fe5d4c7fd5951d921990a0bef3afc112ad6e9b20773fc621112f01c5127f` |
+
+BLOCK 1 stays on HOLD. The published PR SHA remains RED and this local
+correction still requires independent CI. PHASE 13 remains IN_PROGRESS.
+
+## BLOCK 1 terminal release and exact recovery — 10 December 2026
+
+Starting HEAD `84a2518f8002344c63aaabc6c03af8f37c87b931`. A PostgreSQL RED
+on migration 82 created a genuine `NOT_SENT` successor with a retained
+hold. The missing release route returned `PAPER_ADMISSION_INPUT`. The
+test expected an exact terminal receipt and one Portfolio release.
+RED report SHA-256
+`effcf1bdd2314b208206e6dd7e9f5ef59ecdc5a3a637a3bf03c931f5cb7c6b19`.
+
+[Migration 83](../../packages/database/prisma/migrations/202612100001_paper_successor_terminal_release/migration.sql)
+reuses the current authorization and admission locks. It derives the outcome
+from database-observed Risk expiry before handoff, the durable `NOT_SENT`
+record, or one of the durable `UNKNOWN` records with the absence of any
+execution claim, commit or order accounting evidence under those locks.
+An unresolved handoff retains its hold. The immutable release receipt,
+Portfolio tombstone, book revision, evidence and outbox commit together.
+Balances, fills, fees and the monetary ledger remain unchanged. Runtime
+roles have no direct table access. Seven private guards fence future
+execution for the released reservation.
+
+Native PostgreSQL 17.11 with `fsync=on` passed all five scenarios on a
+fresh schema through migration 83. The JSON report SHA-256 is
+`ce41855c6cbc79bd01dca488552d482c73a49a5101128d9379052215f5332645`.
+The first populated run passed the cases in 90.89 seconds, above the
+90-second harness limit. Its compiled restart probe submitted five
+simultaneous calls to a port that permits four and correctly returned
+`PAPER_ADMISSION_BUSY`. The harness now runs the same five cases as two
+groups under the original deadline. Its restart probe reads each saved
+receipt in sequence through the same bounded port.
+
+A subsequent run hit the original Risk expiry during the AFTER_START
+fixture. The fixture now commits PREPARE and the handoff request in one
+bounded setup transaction, before the separate START transaction. The
+Risk lease and process time limits stayed unchanged. The failed report
+SHA-256 is `bea4584cd3c44219dec72bfdbb9b2c76455c46afbd6d1c533d8f2a40ecac2598`.
+
+The final populated 82→83 upgrade and redeploy preserved existing rows,
+routine identities, ACLs and restricted ownership. The compiled port
+released the actual `NOT_SENT` hold recorded on migration 82. The
+three non-UNKNOWN cases passed in 50.05 seconds, and the two UNKNOWN
+cases passed in 38.85 seconds. Both groups kept the 90-second limit.
+The proxy dropped one reply for a real terminal release COMMIT. Exact
+readback recovered the original receipt and the hold stayed released
+with no monetary effect. Duplicate keys replayed the original receipt,
+conflicting keys and a new execution were rejected, and the unresolved
+handoff retained its hold. A physical PostgreSQL restart preserved all
+five compiled readbacks and the captured database state.
+
+| Native evidence                             | SHA-256                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| Populated seed                              | `d64a4eaf0469131c593cb0f1ef8fa515f8307edbc9e627d7a2c079f84ea04dc2` |
+| NOT_SENT, expiry, unresolved handoff        | `c6ea05698c6e58a83f1ee8ad0fb34138faa22ff3fa03d18223e5ca86a1378cbb` |
+| Both UNKNOWN cases and lost terminal COMMIT | `dedb7b0c8dcbe07c46db7a2fd30ff5131731b9b3914bce2daab8a8ce8b69d9fa` |
+| Upgrade, redeploy and physical restart log  | `0110ffdbc7f20e49f80dfbaaca5c1e9ddb3d5d0250977c5fb2fdbe106fd0b17f` |
+
+The initial local full unit run recorded 6,842 passes and 11 failures.
+The historical harness check missed the already reviewed migration 80
+proof predicates during reverse reconstruction. The new release test
+also matched the existing execution writer body outside the release
+function. The original historical digest remains pinned and the release
+test now checks its exact write set. The four affected contract and
+proof suites passed all 76 cases. Five progress cases passed with Vite
+cache access through the shared dependency junction. Five dependency
+security cases passed using a separate frozen install from the existing
+lockfile with lifecycle scripts disabled. The initial full report
+SHA-256 is `16d1b02b6a2bbce01ed00c70268a24798f30687aac57f7471e344f8df4c8bac6`.
+
+The first frozen-install run passed 6,846 unit tests and exposed seven
+seed CLI checks that require the compiled Prisma client. The normal
+CI order with Prisma schema validation and the full workspace build
+restored that prerequisite. The final frozen-install run passed all
+6,853 unit tests in 377 files and all 41 HTTP tests. Repository format,
+documentation, lint and typecheck passed locally.
+
+| Final local regression | SHA-256                                                            |
+| ---------------------- | ------------------------------------------------------------------ |
+| Unit                   | `57665fb6af0bd2d2679f9b29bdb374889dba4fe4a6d51b5b26d817a64b85be26` |
+| HTTP                   | `caead5f0ca7b4bc17b0d6d0d9cfed19005c64a324d485795deb08e4bc18f8d85` |
+
+BLOCK 1 has local native PostgreSQL evidence and remains on HOLD for
+independent CI. PHASE 13 remains IN_PROGRESS. PAPER/LIVE financial
+dispatch and positive native collateral credit remain disabled.
+
+## BLOCK 1 gated successor writer — 9 December 2026
+
+Starting HEAD `9682291a02b49e6820043c28bd7b1194dd77a9bf`. The native RED on
+migration 81 reached a genuine START and rejected the missing commit route
+with `PAPER_ADMISSION_INPUT`. The test expected the deployed route to fail
+closed with `PAPER_ADMISSION_UNSUPPORTED` while disabled. RED report SHA-256
+`804011580054913ef25d41b45b1a0af7f88009406760bde400dc7b574b190917`.
+
+[Migration 82](../../packages/database/prisma/migrations/202612090002_paper_successor_execution_commit/migration.sql)
+installs the proven PostgreSQL writer behind an empty, owner-managed
+activation table. The one-use claim is private and tied to the exact
+START, reservation and trade. Both tables enforce tenant RLS. A claim and
+the Order, Portfolio, fills, fees, ledger and collateral changes commit in
+one transaction. Current ownership and permission epochs gate readback even
+after activation is removed. Existing application dispatch stays disabled.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, the populated 81→82
+upgrade and redeploy passed under a non-bypass owner, preserving existing
+rows, ACLs and routine identities. Three native cases verified the empty
+activation gate, an acknowledged COMMIT and a physically dropped COMMIT
+reply. A second key could not reuse the same attempt. Both compiled receipts
+were recovered unchanged after activation removal and a physical PostgreSQL
+restart. The native report and server log SHA-256 values are
+`e794a265fe1f210a759736b3f695e3001f04fb24c58a82070fd06075fa15d6d4` and
+`78faba5d162db5437e8afb799e878ac2ea83f49820173b3095fb7a09dea10920`.
+Earlier native runs reached the original Risk or test deadline. The final
+probe moved seed work to its existing bounded setup hook and combined START
+and transaction provenance readback in the same SQL round trip. It retained
+the application deadlines and all financial assertions.
+
+Three separate native cases verified that expired Risk, durable `NOT_SENT`
+and `UNKNOWN` block an activated writer while preserving the observed
+financial state. That report SHA-256 is
+`8a9b1e1691f7e5e7528b4ff5246d9aa3e826e0c0d2131ba978e63ef1aec5364b`.
+An explicit outer rollback after the RPC returned its result left the
+claim, Order, Portfolio, fills, fees and ledger unchanged. The reader
+returned `MISSING` for the rolled-back execution key. Rollback report
+SHA-256 `960d63bd560f5b703d2e151bbf7083e1b443723773df5b03c744e56753970f26`.
+The final targeted regression passed 3,064 tests in 130 files.
+
+The terminal release without execution and definitive no-commit recovery
+still require a durable forward fence and atomic release. Independent
+GitHub CI remains open. BLOCK 1 and PHASE 13 remain IN_PROGRESS.
+
+## BLOCK 1 reservation reauthorization — 9 December 2026
+
+Starting HEAD `aa2b91a4e11c3ebd3d97762c117d02a5beb15567`. A unit RED
+reproduced the original certificate rejection after epoch rotation. The
+PostgreSQL RED on migration 80 rejected the current selector with
+`PAPER_ADMISSION_EVIDENCE` after the durable reservation receipt replayed
+successfully. SHA-256 values for the unit and native RED reports are
+`a45e943698054e3a9a7cd4f3bc37b7d5cd8711fe9ed7fb604dd650908a50d9a0` and
+`993fe9ee8f6a48fc5d5e6d2db3e246c7b5ceb4f1570bc2038200dd9c16bd46ab`.
+Earlier attempts reached fixture deadlines before exercising the defect and
+were retained separately. The final fixture uses the existing bounded setup
+hook and retains its operation deadlines and assertions.
+
+[Migration 81](../../packages/database/prisma/migrations/202612090001_paper_postexecution_reauthorization/migration.sql)
+checks the current request and locks its account permission epoch. It
+reconstructs the historic proof from the certificate's original selector.
+The Paper port independently checks that the selectors agree except for the
+epochs and verifies the original certificate at the original commitment time.
+The reservation, hold, Portfolio revision, financial rows and original expiry
+remain unchanged. The migration replaces one private function and preserves
+all existing functions' identities, owners and grants.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, the fresh schema test
+rejected the old and mixed epochs, recovered the same ACTIVE hold with both
+new epochs, and observed identical effect counts. The populated 80→81
+upgrade and redeploy kept the old reservation and all captured rows and ACLs.
+The newly compiled port recovered that reservation before and after a
+physical PostgreSQL restart, with identical receipt and book. The initial
+native GREEN report SHA-256 is
+`22922f60038ea40c03045dff7c865a6c75ef39ab2b1fdacfbc514e4effacd14c`.
+
+The targeted regression passed 3,061 cases in 129 files. It covered Paper,
+Portfolio, migration compatibility, historical harness reconstruction and
+native owner evidence.
+
+BLOCK 1 remains open. The authoritative release and UNKNOWN resolution,
+bounded server writer and one-use claim integration still require acceptance.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled. Independent GitHub CI remains open.
+
+## Migration 80 reset, restart and acceptance evidence — 9 December 2026
+
+Starting HEAD `2461339777c8d48e33eca70ecf97c79ceb6c0872`. Eight RED cases
+showed that the report validator could accept missing, false or out-of-scope
+migration 80 evidence. RED report SHA-256
+`37a251dbef99c3993e85e849fd99dbee7ddc0c04fc24533bbb3637a3acc77a13`.
+The validator now requires explicit upgrade evidence for every native database
+scope and reset evidence for cohorts, database-only and full proofs. Native
+migration owners delegate reset and Auth carries neither assertion. The existing
+workflow, native budgets and migration files are unchanged.
+
+A disposable native Windows PostgreSQL 17.11 cluster with `fsync=on` repeated
+populated upgrade and redeploy under a non-bypass migration owner. The fixture
+held one historical START without provenance and one new START with provenance.
+A freshly compiled Paper port read both saved STARTs before the PostgreSQL stop
+and after a physical restart. The journals, financial rows, routines and ACLs
+matched their pre-restart state. The deployed preview and the historical
+provenance guard passed their two selected PostgreSQL cases.
+
+The populated scratch database was then dropped, recreated, and deployed from
+all 80 migrations. The checks verified a new database identity, empty START,
+provenance and execution journals, the retained START fences, and the private
+read-route ACLs. The staging and successor writer remained absent. The
+lifecycle proof and PostgreSQL log SHA-256 values are
+`45767d72910dfb471a32b995be3f43eaca654ec37e1a63dc1061ac2cff3afa95` and
+`c4421e39ba3ecfcb6e90678fb12d9c5cd95cf6c33d13e9c06dc8f771fa8755b9`.
+
+The targeted regression passed all 3,057 cases in 128 files, including the
+eight evidence failures turned green and the end-to-end gate artifact check.
+
+PHASE 13 remains IN_PROGRESS. Independent GitHub CI remains open. PAPER/LIVE
+financial dispatch and positive native collateral credit remain disabled.
+
+## Migration 80 exposes the private successor preview — 8 December 2026
+
+Starting HEAD `cf8c0fd3f185695c59870baf2bb36dba3faf51ed`. The RED contract
+reported three failures while the source was available only as a test fixture.
+Report SHA-256 `487f6034df49134affaaa967e8a552d66d6bf007da65caabe6a0d244201f750c`.
+The contract now verifies the digest of migrations 1–79 and requires one
+addition to the read RPC, two private helpers and the unchanged write RPC.
+
+The [migration](../../packages/database/prisma/migrations/202612080002_paper_successor_execution_source/migration.sql)
+moves the previously tested SQL calculation and capture into the migration
+chain. The authenticated caller can preview one eligible direct PAPER Spot BUY
+successor. The migration adds no write RPC, reservation, grant or trade
+allocation. PostgreSQL compares the saved START and its transaction to the
+current Risk and market evidence before deriving the preview.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, a non-bypass owner
+deployed and redeployed migration 80 on a populated schema. Existing rows,
+routine identities and permissions matched the pre-upgrade evidence. The
+first diagnostic run found an ambiguous `event_id` join in the historical
+test fixture. After qualifying the join, all five deployed-source cases
+passed. The positive case agreed with the TypeScript calculation, rejected
+the write selector, and left the observed monetary rows unchanged. A genuine
+historical START still replayed without provenance, and its preview failed
+closed. The rerun also verified caller input, START commit and pause guards.
+The deployed-source report SHA-256 is
+`7009637acd8cb1632358dab5fb2578bc7bc85da072d29bfe736d31f82999b328`.
+
+With staging and writer installed only in the disposable database, all 15
+successor cases passed, including recovery after loss of the COMMIT reply.
+A separate empty database applied all 80 migrations and passed the START
+and source catalog checks, including the absence of staging and writer.
+The writer test report and PostgreSQL server log SHA-256 values are
+`4d559b9e964ff07d99e089d02cab9889eaf7dab1777a23e236389b6d06c6f445` and
+`e71bc4da9f029e100ab75223cb8204cb8eff1c3f974dc313be64db8072c59108`.
+
+The targeted regression passed all 3,023 cases in 127 files, covering Paper,
+Portfolio, historical harness reconstruction and native owner evidence.
+All 41 HTTP cases passed separately. Repository-wide formatting, documentation,
+lint and type checks passed. The 90/480/1020-second native CI budgets remain
+unchanged.
+
+PHASE 13 remains IN_PROGRESS. Independent CI, populated reset and compiled
+restart for this revision remain open. PAPER/LIVE financial dispatch and
+positive native collateral credit remain disabled.
+
+## Migration 79 records the START transaction — 8 December 2026
+
+Starting HEAD `baefd41c329b0e6270d7b1949250022d379ebd27`. Two RED checks
+reproduced the absent migration on the intact 78-migration prefix. Report
+SHA-256 `e849433002aa384410b38018c1470d7029ae23b10084c2004d478eafc1e27c63`.
+
+The [additive migration](../../packages/database/prisma/migrations/202612080001_paper_postexecution_start_origin/migration.sql)
+records the top-level PostgreSQL transaction ID of each new START in a
+tenant-fenced immutable journal. Existing STARTs receive no journal rows.
+The migration installs no execution RPC, accounting writer, or authority
+grant. Both existing RPC definitions and their permissions stay intact.
+
+Native Windows PostgreSQL 17.11 ran with `fsync=on`. The non-bypass owner
+upgraded migration 78 after a genuine START had committed. Upgrade and
+redeploy preserved the existing rows and routines and left the new journal
+empty. All 15 successor diagnostic cases then passed. For a new START the
+stored transaction ID matched PostgreSQL's assigned ID and differed from
+the committed request's ID. Rolling back the outer transaction after a START
+recorded below a savepoint left no provenance row. The two writer tests still
+covered a normal COMMIT and loss of its reply through the explicitly
+installed diagnostic RPCs.
+
+A fresh database deployed all 79 migrations under the non-bypass owner.
+The final storage check required the precise START, NOT_SENT, UNKNOWN and
+provenance trigger catalogs. The reset verifier now uses the same exact
+catalogs, including the retained migration-78 fences. The historical harness
+review reverses the new changes back to the exact migration-78 harness.
+The native report and server log SHA-256 values are
+`a5d89df8dc689a0e1cd2f2928aadd940d5c875fd071b93e4e4a5e33db3b1c9a2` and
+`f2ade1cb18323d8b034a4f7a392d5ae71e1e1fb88e609322736afcb2ff657bee`.
+
+The restart probe recorded one new START and retained one historical START
+without provenance. After a physical PostgreSQL stop and restart, both
+journal states matched their saved values with `fsync=on`. The initial
+restart attempt reached a writer-case time limit before restart. The
+provenance-only test then passed with the same deadlines. Its report and
+server-log SHA-256 values are
+`e4a1e174a0b442110fd6586a16b6d2df515ea66ebb89d3ec9f2b8eb59edc536d` and
+`01f399f0636cf96d095c5de64330f63af8d9b99fe48c2cee64c2453871a1d3d1`.
+
+The targeted regression passed 3,022 unit cases, including historical
+harness reconstruction, role isolation, and writer-owner artifacts. An
+HTTP run reached the existing ten-second Fastify test limit. The same HTTP
+suite ran separately with the original limit and passed all 41 cases.
+
+PHASE 13 remains IN_PROGRESS. Independent CI and its physical reset and
+compiled restart evidence remain open. Successor execution remains isolated
+from deployed dispatch. PAPER/LIVE financial dispatch and positive native
+collateral credit remain disabled.
+
+## Private successor execution port — 8 December 2026
+
+Starting HEAD `021576c6968a5664752c79bf10a78879397b8725`. The contract test
+first failed to load the absent private adapter. RED report SHA-256
+`9de9ed10fd4defc87ff3dfacf87b715d118e48787bf81250a812903fb90dad43`.
+
+The port uses the fixed admission write and reconciliation RPCs. The isolated
+SQL fixture returns the exact stored selector with authorization epochs
+omitted. Before COMMIT the port verifies the two order bindings, recomputes
+the effects at the original execution clock, and checks the receipt and
+accounting identifiers. The contract rejects supplied effects, rolls back
+mismatched content, distinguishes waiting from missing, and requires explicit
+reconciliation after an uncertain COMMIT.
+
+The first full native diagnostic hit evidence expiry. Its rerun also hit the
+existing two-second SQL statement limit, including inside repeated deferred
+book validation. Those failures occurred before COMMIT. The focused
+PostgreSQL run passed both writer cases with the existing limits. It verified
+the acknowledged receipt and a real lost COMMIT reply recovered through the
+port on a fresh connection. Report SHA-256
+`c821aa7cd4bf12051cee312a89fccde8b8f9e4a366546d4e5bc76998e919128e`.
+
+The `AFTER_START` case now establishes the independent request and START
+with the same restricted PostgreSQL actor in separate transactions. It still
+uses the existing port to record UNKNOWN and verify the exact historical
+START afterwards. It verifies that the execution source rejects the attempt
+with fresh market data present. No timing limits changed.
+
+The final Windows PostgreSQL 17.11 diagnostic passed all 15 selected cases
+with `fsync=on` and all 78 published migrations. The report and server log
+SHA-256 values are
+`aeba6204f680cf893fcb6d0738d1fb8c5664ea86d540064f58463565e9774b7b` and
+`bc11fb9cfd200bcfb27296f13e850f5506323728710a81424505d2d59ea68bb4`.
+The Paper Engine, Portfolio and preservation regression passed 2,887 unit
+cases, and all 41 HTTP tests passed. The accepted owner-input fingerprint and
+published migrations match the starting checkpoint.
+
+PHASE 13 remains IN_PROGRESS. The port uses the SQL fixture in isolated
+PostgreSQL and has no public dispatch registration. Production migration and
+independent GitHub CI remain open. The shared Windows dependency installation
+still blocks the broader unit gate described below. PAPER/LIVE financial
+dispatch and positive native collateral credit remain disabled.
+
+## Atomic execution for one direct PAPER successor — 8 December 2026
+
+Starting HEAD `7848d2537ca333a4dc99ffb573848b4eb55204a8`. The native RED case
+reached the missing successor write operation after a genuine reserve,
+PREPARED, independently committed START request and START, and an eligible
+post-START market publication. The restricted RPC rejected the operation with
+`PAPER_ADMISSION_INPUT`. RED report SHA-256
+`974a3d1908ff0314427e8cba3f27c5b75619993bd004aa6bf0461395e20ce585`.
+
+The isolated writer reuses the published accounting trigger and defers
+validation until the seal, native allocation and related accounting rows are
+present. The first writer run exposed an ambiguous PL/pgSQL identifier. A
+later run hit the unchanged two-second SQL statement limit while rechecking
+the same completed chain. The writer now resolves the exact pristine parent
+directly and uses the immutable claim's already-derived effects, while the
+deferred validators still check both receipts against the accounting rows.
+
+Both execution cases passed in an intermediate run. A PostgreSQL protocol
+proxy dropped the server's successful COMMIT response in one case. A separate
+connection recovered the same successor receipt, and exact replay preserved
+one fill and one native allocation for that successor. The pristine receipt
+was still readable and a conflicting selector for the same key was rejected.
+The intermediate full run remained RED because the standalone-claim test's
+market proof expired. The next run also exposed expiry in both execution
+cases. A focused PostgreSQL run passed all three cases with clock tracing.
+The fixture now reads existing accounting and market publication context
+before START, then timestamps and publishes fresh evidence after the modeled
+latency. It retains the original lease, SQL deadlines and rollback assertions.
+
+The broad Windows unit run exposed a stale owner-input fingerprint at the
+starting HEAD. It retained two new exports in the reviewed integration fixture
+while keeping the hash from the accepted checkpoint. The fixture now matches
+the accepted bytes, and the diagnostic owns its market setup. The complete
+owner-input fingerprint verifies with the original manifest and bounds.
+
+All 15 selected native cases passed in the final run on Windows PostgreSQL
+17.11 with `fsync=on`, the existing compatibility relay and all 78 published
+migrations. The three test SQL files were installed separately. The native
+report and server log were retained with SHA-256 values
+`77f02950aff77c1a546b49325e084ff57a090fab25cc2df7669f66ade84b59e8` and
+`beb789429d64ae8eb4682dc9a2432decefa4643f4a1f01e4a1c2c0d351f93a90`,
+respectively. This run selected the successor diagnostic. The 49 imported
+test cases stayed outside that selection.
+
+The final focused regression passed 2,876 tests across Paper Engine,
+Portfolio, writer-owner input and artifact guards, and the affected setup
+contracts. All 41 HTTP tests passed. Formatting, documentation, scoped lint
+and TypeScript passed. The five native-progress cases also passed when the
+account running Vitest had access to its Vite temporary directory.
+
+The broad Windows unit gate remains RED in this checkout. An isolated rerun
+reproduced four dependency security failures against the shared Windows
+installation. It resolved `minimatch` 11.0.1, `cross-spawn` 7.0.6 and `ws`
+8.22.0, while the unchanged lockfile pins 11.0.8, 7.1.2 and 8.23.0 for the
+tested consumers. The reports and the original failing run are retained.
+
+PHASE 13 remains IN_PROGRESS. Production migration and port integration,
+continued execution and independent GitHub CI remain acceptance work.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled.
+
+## Transaction guard for successor liquidity — 6 December 2026
+
+Starting HEAD `d7ac96ec077ffeb5b9db481797ab3e8ba7e12e7a`. The native RED
+scenario prepared and started the real successor, published post-START
+market data and reached the missing database staging operation.
+
+The isolated journal stages a claim under the authenticated Risk and
+market locks. Its deferred validator requires the matching durable
+execution commit and liquidity allocation, then invokes the existing
+financial validator. Waiting leaves the journal empty. The staging
+fixture installs after the source diagnostic on a disposable database.
+
+An early PostgreSQL 17.11 run with `fsync=on` passed all 13 cases. A real
+post-latency fill staged one claim, a second key conflicted, and COMMIT
+rolled back the claim because the financial effects were absent. A focused
+rerun found that market expiry could mask the second key's conflict. The
+journal now checks known, authorized conflicts before recapturing current
+Risk. The unique constraints still check requests that race the lookup.
+
+The final native rerun passed all 13 cases with `fsync=on`. Waiting did not
+stage a claim. The authorized alternate key still conflicted, and COMMIT
+without the accounting effects rolled back the claim while leaving the
+order, reserve, fills, postings, portfolio and liquidity unchanged.
+Server-log SHA-256
+`62990a67402beab47fbbff3b4f966326d5045c70c45cec87a53a87d2877de34f`.
+
+The Paper Engine, Portfolio and preservation regression passed 2,835 unit
+cases. Formatting, docs, scoped lint and TypeScript passed. The 78
+published migration files matched the starting commit.
+PHASE 13 remains IN_PROGRESS. Successful atomic application of the
+accounting effects, recovery after uncertain COMMIT and independent GitHub
+CI remain acceptance work.
+
+## PostgreSQL accounting for the direct PAPER successor — 6 December 2026
+
+Starting HEAD `3f46f525c6fadbc748ca9f4dfc4580884d6f9131`. The 29-case
+targeted baseline passed. Four native RED cases encountered the absent
+successor effects function on an isolated database with all 78 published
+migrations. The first PostgreSQL rerun passed all four cases, comparing full
+and partial fills and latency wait against TypeScript and rejecting altered
+history and repeated native sequence.
+
+The isolated source returns the derived effects with the same authenticated
+input and deadline. The private calculation verifies lineage and uses the
+published Spot BUY arithmetic for the incremental effects. It preserves the
+previous fills and accumulates book balances, position basis and fees. This
+work grants no liquidity and applies no financial effects.
+
+The final native run passed all 12 cases on PostgreSQL 17.11 with `fsync=on`.
+The comparisons covered full and partial fills, two price levels, a latency
+wait and unsequenced market data. The authenticated waiting case matched
+TypeScript and left the stored order, reserve, book, allocations and
+accounting rows intact. The native role has no direct execution grant on
+the derivation function. Server-log SHA-256
+`cf46a2bcc7b29fe4baa55e59c5a0cb7a272379b2b4445afeb08eb0b630fab222`.
+
+The Paper Engine, Portfolio and preservation regression passed 2,834 unit
+cases. Formatting, documentation, scoped lint and TypeScript passed. The
+published migration prefix matched the starting commit. PHASE 13 remains
+IN_PROGRESS. Atomic execution and liquidity allocation, recovery and
+independent GitHub CI remain open.
+
+## Independent START commit for successor execution — 6 December 2026
+
+Starting HEAD `76ea59a32da2be7af5658163374ebb45c0a07a2c`. The 29-case
+targeted baseline passed. PostgreSQL 17.11 reproduced an eligible source
+reply after `RELEASE SAVEPOINT` inside the still-open START transaction.
+
+The isolated diagnostic now records the outer transaction ID alongside
+the exact START event. The source checks this record before current Risk
+and rejects its own transaction. The existing START request and replay
+routes continue to use their original contracts. The provenance table and
+trigger are private to the database owner and are outside the published
+78-migration chain.
+
+The final native run passed all six diagnostic cases under PostgreSQL 17.11
+with `fsync=on`. The regression rejects START from the same outer
+transaction and confirms that ROLLBACK removes both START and its provenance
+while retaining the earlier request. The earlier full runs encountered
+evidence-age expiry in their fixtures. The final run opens the restricted
+port before preparing market evidence and uses the original deadlines.
+All 29 targeted unit checks, formatting, docs, scoped lint and TypeScript
+passed. Server-log SHA-256
+`4d8f4fe98a1ec0e44afc50d002c9639f5e7c0fdf83922ce14ad447cafa5485c9`.
+
+PHASE 13 remains IN_PROGRESS. The atomic allocation and financial writer,
+its recovery, and independent GitHub CI remain acceptance work.
+
+## Native source for the direct successor calculation — 4 December 2026
+
+Starting HEAD `57bed447adf66be4fd29477d57b4bee8362fc55b`. The 117-case
+baseline passed. Two RED unit tests showed that different certificate
+sequences can return the same number and that a fresh native book can
+retain its adapter label. The calculation now uses causal reservation time
+and the native book sequence or exchange clock. The same trade identity
+and same or regressing native book still fail closed. The corrected targeted
+suite passed 118 cases.
+
+On PostgreSQL 17.11, the reproduction deployed the unchanged 78 migrations
+and created a real successor reservation, independently committed START
+request and START. The absent read operation failed with
+`PAPER_ADMISSION_INPUT`. The new diagnostic SQL rechecks current Risk,
+verifies that no ambiguity or stop fences the selected attempt, and
+reconstructs the calculation from the locked book, market and durable
+history. It is installed by the test database owner and remains outside
+the deployed migration chain. The existing read routes and migration
+prefix pass their preservation checks.
+
+Early positive attempts reached the existing evidence-age limits, including
+one timeout in the predecessor fixture. A single restricted-role connection
+then completed the positive case without adjusting those limits. Reservation,
+PREPARED, START request, START and source reconstruction still ran in
+separate PostgreSQL transactions. The reconstructed input passed the
+TypeScript calculation. Both the failing and successful reports were saved.
+
+The final PostgreSQL 17.11 run with `fsync=on` passed all five cases on the
+78-migration chain with the diagnostic installed separately. The positive
+case kept the order open with zero fills and retained the original hold while
+waiting for eligible post-START market data. Orders, reservations, book and
+hold state, fills, postings, outbox and liquidity allocations matched before
+and after. The other cases rejected a missing START, both ambiguity paths,
+wrong tenant, caller-supplied values, write routing and a pause added after
+START. The restricted actor could use the existing read RPC but had no direct
+grant to the helper. The Windows loopback fixture used its existing clock and
+connection compatibility settings. Server-log SHA-256
+`eaee2484689388060aede9638dc4b6d4425c45e6525af7376d20f2338d5b7607`.
+
+The frozen Windows workspace passed 6,816 unit and 41 HTTP tests, the build,
+Prisma validation, formatting, docs, lint and TypeScript. The first compiled
+runtime check timed out, and a separate run of the same command with unchanged
+deadlines passed. The dependency audit reported zero vulnerabilities at every
+severity.
+
+The financial writer still requires one-use allocation, atomic application
+of fills and postings, a storage fence against a START issued in the writer's
+own transaction, durable replay and recovery, and independent CI.
+PHASE 13 remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive
+native collateral credit remain disabled.
+
+## Direct successor calculation after START — 4 December 2026
+
+Starting HEAD `19ed327167d4c169db0b62fa68e036faef77103b`. The 205 baseline
+cases for the accepted execution and exposure math passed. Fourteen RED
+cases reproduced the missing successor calculation. The completed targeted
+suite passed 222 cases, including 17 successor cases and the 205 baseline
+cases.
+
+The first full regression caught a change to the byte-pinned first-execution
+composition. That file was restored to the exact starting content. The new
+path projects its START and calls the existing Portfolio calculation directly.
+The original preservation guard and successor regression then passed together.
+
+The calculation replays the first terminal transition at its original time,
+requires the exact resulting book plus the successor's original quote hold,
+and derives fills and collateral from the original successor command.
+The tests cover full and partial fills, a latency wait, prior fill identity
+preservation, immutable replay, a conflicting admission sequence, and
+failures for a nonterminal predecessor, changed cash, UNKNOWN, stale hold
+watermark and recycled liquidity. Native sequence checks include a pair
+that rounds to the same JavaScript number and timestamp fallback when both
+snapshots lack a sequence.
+
+The first two Windows runtime launches reached an existing deadline. Their
+reports were retained. A scratch-only run with stage logging and the original
+limits passed. The unchanged runtime script then passed directly under the
+pinned Node version. Those results do not identify the cause of the two
+initial timeouts.
+
+The final frozen Windows run passed all 6,813 unit and 41 HTTP tests, the
+workspace build and the ordinary compiled runtime check under the original
+deadlines. Prisma schema validation, formatting, documentation, lint and
+TypeScript passed. The final dependency audit reported zero vulnerabilities
+at every severity.
+
+All 78 migrations and public entrypoints stay unchanged. The next financial
+writer still needs authenticated current storage, one-use trade allocation,
+atomic effects and replay, real PostgreSQL proof and independent GitHub CI.
+PHASE 13 remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive
+native collateral credit remain disabled.
+
+## Private port for successor START recovery — 3 December 2026
+
+Starting HEAD `6a0c67410ccee4ccc492d14fdfb510edb5697ae5`. Two RED contracts
+reproduced missing private port methods. The port now verifies the complete
+request and ambiguity packets inside the database transaction, before COMMIT.
+Reconciliation separates a missing request, a saved request with a missing
+START, and a confirmed START. A confirmed START must match the request's
+PREPARED packet and follow its recorded time. The ambiguity write derives
+attempt revision 2 from the verified original, rejects confirmed START and
+returns no result on uncertain COMMIT. Each recovery read is explicit.
+
+All 93 targeted unit tests passed. A PostgreSQL 17.11 run with `fsync=on`
+passed all five START request and six ambiguity scenarios on deployed migration 78. The private port reconciled both kinds of START COMMIT loss and an
+UNKNOWN COMMIT reply loss. After physical PostgreSQL stop/start, the compiled
+port recovered the exact persisted UNKNOWN and its START request with
+`started: null`. Server-log SHA-256
+`a5027cc660b52f4f5154ee11842eeefe06fed840a7f2041a70d079103af0a47b`.
+
+The frozen Windows install, workspace build, 6,796 unit tests, 41 HTTP
+tests, compiled runtime probes, formatting, documentation, lint, TypeScript
+and Prisma validation passed. A fresh audit found zero advisories at every
+severity.
+
+All 78 migration files, the dependency lockfile and the public entrypoints
+stay unchanged. The private port carries no dispatch permit. Successor
+execution and independent GitHub CI remain pending. PHASE 13 remains
+IN_PROGRESS. Financial PAPER/LIVE dispatch and positive native collateral
+credit remain disabled.
+
+## Migration 78 for successor START recovery — 3 December 2026
+
+Starting HEAD `003af4aa266846faa19b7bdaae949a0547655448`. Both migration
+contracts were RED because the diagnostics had no tracked deployment path.
+Migration 78 installs the two private journals and the existing diagnostic
+operation in one transaction. The exact 1–77 migration prefix passes its
+content hash check. The native harness still uses the existing role and
+deadline limits and requires migration 78 in its secondary databases.
+
+PostgreSQL 17.11 with `fsync=on` verified the populated 77→78 upgrade and
+redeploy as a non-BYPASSRLS owner. PREPARED, STARTED, NOT_SENT and AFTER_START
+UNKNOWN rows, original function owners and ACLs survived. The compiled port
+reopened over the genuine predecessor states and returned exact historical
+results. Both new journals started empty and the runtime actor had no
+direct grants to their storage or internal helpers.
+
+The first migration run passed all five request cases but hit the unchanged
+15-second limit in the combined physical COMMIT-loss and contention case.
+Separate native fixtures now cover the two scenarios with the same original
+assertions and time limits.
+
+All five START request and six ambiguity cases passed with migration 78
+installed by Prisma. A physical PostgreSQL restart recovered the exact
+UNKNOWN with START still missing. Reset of the dedicated populated database
+reapplied all 78 migrations and verified both journals were empty. The
+passing cluster was deleted after saving its reports and server log with
+SHA-256 `09c2497bb75e6d475e4289518c7c4d278f635e82bb7e847a2435fef967763f76`.
+The earlier fixture timing failure and RED reports remain available. Local
+format, docs, TypeScript, Prisma validation and targeted unit checks passed.
+
+The pre-existing lockfile returned four advisories in a fresh `pnpm audit
+--json` report. These are one critical `cross-spawn`, two high findings in
+`minimatch` and `ws`, and one moderate `minimatch` finding. This migration
+checkpoint is held pending dependency remediation and independent CI.
+The new private port and successor execution still need acceptance. PHASE 13
+remains IN_PROGRESS. Financial PAPER/LIVE dispatch and positive native
+collateral credit remain disabled.
+
+## Successor UNKNOWN without a durable START — 3 December 2026
+
+Starting HEAD `4e0c1d6833df1fc7e8f0354be266393171bdffad`. Two native RED
+scenarios returned `PAPER_ADMISSION_INPUT` for the missing recovery RPC.
+The first dropped the outbound START COMMIT after an independently committed
+request. The second exercised a missing request and one written in the same
+transaction as recovery.
+
+The diagnostic adds an immutable ambiguity journal after the START request
+fixture. It closes the handoff under the original tenant lock and uses the
+same collateral projection and write path as AFTER_START UNKNOWN. Attempt
+revision 2 has no START timestamp. The entire reservation stays active and
+the unchanged debit enters the UNKNOWN hold and the next sealed book head.
+The recovery RPC refuses a confirmed START. An exact retry recovers the
+existing outcome once, and a conflicting key cannot create another effect.
+
+An initial fault-injection run stopped at the existing role check because
+the test-only trigger function granted PUBLIC execute. Explicitly revoking
+that grant let the injected outbox failure reach the transaction. A later
+run hit the old preparation deadline and the combined rollback/response-loss
+test hit its 15-second limit. Those two fault cases now have separate genuine
+PREPARED fixtures with the original deadlines. A concurrent replay also hit
+the statement timeout. A fresh write now verifies the full chain once via
+the deferred cause trigger, which must succeed before the RPC returns.
+Replay still verifies the full chain before returning historical evidence.
+The confirmed START test uses its own PREPARED fixture so the missing-request
+probes do not consume its original lease.
+
+The final PostgreSQL 17.11 run with `fsync=on` passed all five ambiguity
+scenarios and three existing AFTER_START regressions. It verified concurrent
+exact replay, the late START and NOT_SENT fences, the outbox rollback and
+reconciliation of a lost UNKNOWN COMMIT reply. After a physical PostgreSQL
+restart the restricted actor recovered the exact UNKNOWN state and the
+missing START through the fixed read RPC. The successful test cluster was
+removed after preserving reports and the server log, SHA-256
+`dd05f84b0e5201a0fa7528e1d06ea2851a54d0704e764bfc30fb8956ecd1d6a0`.
+RED evidence was retained separately.
+
+Local Windows regression passed all 6,789 unit and 41 HTTP tests. Formatting,
+documentation, lint, TypeScript and Prisma schema validation passed.
+
+Published migrations 1–77 stay unchanged. The diagnostic still requires
+additive migration packaging, compiled private port verification, successor
+execution and independent GitHub CI. PHASE 13 remains IN_PROGRESS. Financial
+PAPER/LIVE dispatch and positive native collateral credit remain disabled.
+
+## Durable request before successor START — 3 December 2026
+
+Starting HEAD `66a13c8c8db75bf1bab7de232b60cca350cf4c68`. A genuine successor
+PREPARED on migrations 1–77 returned `PAPER_ADMISSION_INPUT` for the missing
+request write. The diagnostic records the exact request without advancing
+the attempt, reservation or Portfolio. Its read uses the same tenant lock
+for the request and its confirmed or missing START.
+
+The initial test-only COMMIT request relay pointed its upstream socket at
+its own listening port. The retained report failed before acquiring an
+authorized connection. A separate endpoint URL fixed the fixture. The
+existing shared acknowledgement-loss relay stays unchanged.
+
+All five native journal cases passed on PostgreSQL 17.11 with `fsync=on`
+through the restricted actor. The request and START cannot commit together.
+The request also excludes another START key and NOT_SENT. A lost outbound
+COMMIT kept the request with START missing. A lost COMMIT reply recovered the
+existing START. The final coupled read returned both facts under the tenant
+lock. PostgreSQL stop/start then recovered the exact request from the outbound
+COMMIT loss and confirmed START was still missing. The reservation and hold
+stayed intact. An earlier preparation expired under the existing deadline.
+The passing run used fresh fixtures with the original limits.
+
+The two existing migration-77 cases passed with no START request in their
+history. Both successful scratch clusters were removed after retaining the
+reports and server logs. Final server log SHA-256
+`81ed1de216504e656bd669edb59fe951c64bbbfa771cf945fb53540dba49b633`.
+RED evidence was retained separately.
+
+Local Windows regression passed all 6,789 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+Published migrations 1–77 and the production runtime are unchanged. Migration
+packaging, the atomic UNKNOWN transition without a confirmed START, successor
+execution and independent GitHub CI remain pending. PHASE 13 stays IN_PROGRESS.
+PHASE 14, financial PAPER/LIVE dispatch and positive native collateral credit
+remain disabled.
+
+## Migration 77 for atomic successor UNKNOWN — 3 December 2026
+
+Starting HEAD `1b6dd0b60c6503dc3a8d271b24e09a42810d6488`. The two migration
+contracts and the private port contract were RED before packaging. The new
+migration preserves the exact 1–76 migration prefix and the existing RPC
+routes. It limits writes to the successor UNKNOWN causal graph. The private
+port verifies the authenticated historical START, derives attempt revision 3
+before COMMIT and rejects an altered START key or timestamp.
+
+The 183 selected unit tests passed. The native harness requires migration 77
+for secondary databases and restricted owners. It retains the existing test
+deadlines and runs the eight UNKNOWN cases in two disjoint selections of four.
+
+The first Windows runs stopped while seeding migration 76. They exposed a
+4 ms database and Node clock gap, a 15-second NOT_SENT fixture timeout,
+and an expired or aborted setup. The local relay delayed only runtime context
+responses. The NOT_SENT checks were split into two cases with their original
+assertions. The successful seed used the existing PREPARE and START RPCs
+within one bounded transaction. No test deadline or freshness rule changed.
+
+A populated PostgreSQL 17.11 database with `fsync=on` and a non-BYPASSRLS
+migration owner held genuine PREPARED, START and NOT_SENT records. Upgrade
+76→77 and redeploy preserved rows, prior function identities, owners, grants
+and security settings. Compiled reads recovered the three exact prior states.
+The new private journal was empty with forced tenant RLS and a deferred
+causal constraint.
+
+Both groups of four UNKNOWN cases and the six START/NOT_SENT cases passed
+on the upgraded database. The first state and START/NOT_SENT selections hit
+their existing START freshness guard. Each repeat used new isolated fixtures
+under the same limits. Compiled reconciliation after an actual PostgreSQL
+restart recovered the exact UNKNOWN together with its collateral proof. A
+clean deployment of all 77 migrations left the journals empty. Prisma schema
+validation and the Paper Engine build passed. The successful scratch cluster
+was removed after retaining the reports and server log. Server log SHA-256
+`0557b859e95be7caed1bb21fd85babfdff376d2e704737e53e4210f8aa7f380b`.
+Initial RED reports and failed scratch clusters were retained.
+
+Format, documentation, lint and TypeScript passed. The full Windows run
+passed 6,789 unit tests. The initial HTTP run reached the existing 10-second
+deadline in the Fastify trailer test. The sequential repeat passed all 41
+HTTP tests with the original limit.
+
+Independent GitHub CI, ambiguity without a durable START and successor
+financial execution remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14,
+financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled.
+
+## Atomic successor UNKNOWN collateral diagnostic — 30 November 2026
+
+Starting HEAD `b8cf93177d56c5f28d2f90109a466aabe09e901e`. The previous
+diagnostic on migrations 1–76 committed an AFTER_START UNKNOWN journal row.
+The tests-first reproduction found no private reservation revision 2 and a
+hold watermark that still reported RESERVED. The retained RED report verified
+both mismatches on PostgreSQL 17.11 with `fsync=on`.
+
+The candidate appends the private revision-2 reservation state and changes
+the full hold to UNKNOWN in the transaction that records the attempt event.
+The corresponding Portfolio evidence, outbox and next sealed book head share
+its cause and timestamp. The existing common PAPER reservation envelope and
+debit amount are preserved. Existing immutable execution/economics checks
+still authenticate the previous head. A separate proof authenticates the
+UNKNOWN successor head. Historical basis reads recover the pre-UNKNOWN
+watermark from the original verified reservation event.
+
+The first candidate run exposed an ambiguous PL/pgSQL variable name, which
+was corrected. A later run hit the original per-case test deadline, an expired
+fixture START, and the role guard for a test-only fault trigger. Historical
+replay checks now have their own scenario, the fixture establishes its SQL
+authority before preparing the order, and the fault trigger grants no runtime
+or PUBLIC access. The original deadlines and role checks are retained.
+
+All eight selected PostgreSQL cases passed through the restricted actor.
+They include the deterministic Portfolio reducer comparison, exact historical
+reads, fresh preparation rejection, pristine-route isolation, concurrent keys,
+lost START and UNKNOWN COMMIT replies and current epoch enforcement. A
+tenant-scoped outbox failure raised after the earlier writes and rolled back
+the complete transaction. The unchanged book, head, watermark, reservation
+events, journal, cause, evidence and outbox were read back before a subsequent
+explicit successful attempt. PostgreSQL stop/start recovered the exact UNKNOWN
+and revalidated its coupled collateral state.
+All five migration-76 START/NOT_SENT regression cases passed with the candidate
+installed. The successful scratch cluster was removed after retaining the
+JSON and server logs. Server log SHA-256
+`5e02bef835f4d809728b94a7054bafad885f2f0109a1c7965e0691709718a47d`.
+The RED report and unsuccessful scratch runs were retained.
+
+Local Windows regression passed all 6,786 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+This candidate is opt-in SQL over migration 76. Migration packaging,
+ambiguous START without a durable record, successor financial execution and
+independent GitHub CI remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14,
+financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled.
+
+## Successor AFTER_START UNKNOWN diagnostic — 30 November 2026
+
+Starting HEAD `ef31b4812c47f8387b948136c7e46c7f5a5c2f5e`. On PostgreSQL 17.11
+with `fsync=on`, a restricted migration owner deployed 1–76. The RED fixture
+committed a real successor START and received `PAPER_ADMISSION_INPUT` for the
+missing UNKNOWN write. The separate pristine-path check passed on the baseline
+and confirmed that the old reservation UNKNOWN kernel rejects this successor.
+
+The opt-in diagnostic passed six PostgreSQL cases through the restricted
+admission role. They cover exact revision-3 derivation, key replay and conflict,
+missing and substituted START, NOT_SENT exclusion, concurrent UNKNOWN keys,
+dropped START and UNKNOWN COMMIT replies, rule retirement and session revocation.
+The existing Risk reservation and Portfolio hold remain active, the debit and
+ledger are retained, and no native attempt is inserted. An actual PostgreSQL
+restart recovered the exact UNKNOWN event through the same restricted role.
+The five migration-76 START/NOT_SENT cases passed with the diagnostic installed.
+The successful scratch cluster was removed after preserving the result files
+and server log. Server log SHA-256
+`cfdaaf5de90df9566e93c9302b756de0a48db024a44b62de92871065db869489`.
+The RED report and its scratch cluster were retained.
+
+Local Windows regression passed all 6,786 unit and 41 HTTP tests. Formatting,
+documentation, lint and TypeScript checks passed.
+
+This checkpoint adds test fixtures over migration 76. Deployment packaging,
+the coupled reservation and Portfolio UNKNOWN transition, ambiguity without
+durable START, and independent CI remain pending. PHASE 13 stays IN_PROGRESS.
+Financial PAPER/LIVE dispatch and positive native collateral credit remain
+disabled. PHASE 14 remains out of scope.
+
+## Migration 76 for successor NOT_SENT — 30 November 2026
+
+Starting HEAD `3050f9908de2905d4c17b7c588c09bb92c7fb256`. The two migration
+contracts failed because migration 76 was absent. The private-port contract
+also failed because it lacked the stop operation. The new tests pin the
+ordered migration 1–75 fingerprint and check that only the private stop
+journal is written. The client derives NOT_SENT through the attempt reducer
+before COMMIT and rejects a changed stop reason, a non-null START timestamp,
+or a fresh write response on the read route.
+
+Windows PostgreSQL 17.11 with `fsync=on` and a non-superuser, non-BYPASSRLS
+migration owner deployed 75 and committed a genuine successor START, preserving
+a separate genuine PREPARED attempt. The populated 75→76 upgrade and second
+deploy retained rows, function identities, owners, grants and prior routes
+apart from routing START through the new barrier check. The compiled private
+port recovered both historical predecessors. The new journal began empty with
+forced tenant RLS and no runtime table access.
+
+All five stop scenarios and five START regressions passed on the upgraded
+database. A physical PostgreSQL restart recovered the exact committed
+NOT_SENT through the compiled port. Clean deployment of all 76 migrations
+left the PREPARED, START and NOT_SENT journals empty. Prisma schema validation,
+the Paper Engine build and 182 targeted unit tests passed. The successful
+scratch cluster was removed after saving the reports and server log. Server
+log SHA-256 `dac6a1e26d53d5df58733940893749c610639d1cb4d1b2fe4fd591292f57bb42`.
+
+Format, documentation, lint, TypeScript and all 41 HTTP tests passed. The
+initial full unit run retained one failure in the Windows native-progress
+fixture: the interrupted Vitest child wrote a partial JSON report. The
+isolated repeat passed all five cases. A complete repeat passed all 6,786 unit
+tests with the original fixture, config and deadlines. The first-run report
+and its partial JSON evidence were retained.
+
+The native harness now requires 76 migrations and rejects secondary databases
+at 74 or 75 before creating runtime actors. The existing 90/480/1020-second
+budgets are retained. Independent GitHub CI, successor UNKNOWN and financial
+execution remain pending. PHASE 13 stays IN_PROGRESS. PHASE 14, financial
+PAPER/LIVE dispatch and positive native collateral credit stay disabled.
+
+## Successor NOT_SENT diagnostic — 30 November 2026
+
+Starting HEAD `10734fe248e58b9b69b0089fef7068a5bb50f181`. The RED run on
+Windows PostgreSQL 17.11 deployed migrations 1–75 under a restricted migration
+owner with `fsync=on`, then created a genuine reserved successor and PREPARED
+attempt. The restricted actor received `PAPER_ADMISSION_INPUT` for the missing
+NOT_SENT read route. The first SQL candidate preserved mutual exclusion, but a
+START after NOT_SENT could report `PAPER_ADMISSION_EXPIRED` before reaching the
+insert guard. The final candidate checks the durable barrier before fresh Risk.
+
+All five [native diagnostic cases](../../packages/database/test/fixtures/paper-postexecution-not-sent.diagnostic.ts)
+passed after opt-in installation on migration 75. They cover missing and
+wrong PREPARED scope, invalid reason, exact replay and conflicting keys,
+START-first and NOT_SENT-first ordering, a concurrent race with one committed
+outcome, a dropped COMMIT reply, readback after rule retirement and rejection
+after session revocation.
+Assertions preserve the active reservation, debit, Portfolio hold, ledger and
+native attempt count. An actual PostgreSQL stop/start recovered the exact
+NOT_SENT state through the restricted actor. The five previous START cases
+also passed with the barrier installed. The successful scratch cluster was
+removed after retaining both JSON reports, the runner log and the server log
+with SHA-256 `69ff0af9808addfc3e1bef1033a36d3fbaf8af3a82c7ffa227699799186f457f`.
+The RED evidence and both failing scratch clusters were retained.
+
+Local Windows regression passed 6,783 unit and 41 HTTP tests. Repository
+format, documentation, lint and TypeScript checks passed.
+
+Migrations 1–75 and CI configuration are unchanged. The candidate remains in
+test fixtures. Deployment packaging, successor UNKNOWN and execution, and
+independent CI are pending. PHASE 13 stays IN_PROGRESS. PHASE 14, financial
+PAPER/LIVE dispatch and positive native collateral credit remain disabled.
+
+## Migration 75 for the successor START journal — 29–30 November 2026
+
+Two contracts failed on the 74-migration chain before START was packaged.
+They now pin the ordered migration 1–74 fingerprint and check that the
+only new table and write are for START. The previous RPC routes are retained.
+The native harness requires all 75 migrations and rejects a secondary at 74
+before cloning any actor. Existing case counts and deadlines are retained.
+
+On Windows PostgreSQL 17.11 with `fsync=on`, a `NOSUPERUSER NOBYPASSRLS`
+migration owner deployed 74. The new native seed committed a real successor
+`PREPARED` attempt through the restricted role. Deploy 74→75 and repeated
+deploy preserved all prior table rows, function identities, owners, grants and
+earlier routing. Compiled reopen recovered the exact old PREPARED descriptor.
+The START journal was empty, private and protected by forced RLS.
+
+All five selected START cases passed on the upgraded database. Compiled
+readback recovered the exact START after an actual PostgreSQL restart. Clean
+deployment of all 75 migrations produced empty PREPARED and START journals.
+Prisma schema validation passed. The PASS scratch cluster was removed after
+saving the reports and server log. Server log SHA-256
+`bc3ae2f22ecb45ecc258ce0a908a50bbfe1ffc6c89f4100d53af2e93acb7a035`.
+
+One HTTP test reached the existing 10-second limit in the initial Windows
+run. The isolated repeat passed all 41 tests with that limit unchanged.
+The complete Windows unit run passed all 6,783 tests. Formatting,
+documentation, lint, type checking and the Paper Engine build passed.
+
+Successor execution, negative terminal transitions and independent CI remain
+pending. PHASE 13 stays IN_PROGRESS.
+
+## Successor START diagnostic — 29 November 2026
+
+The native RED created a real successor reservation and `PREPARED` attempt
+through migration 74. The restricted database role then received
+`PAPER_ADMISSION_INPUT` for the missing START route.
+
+The new diagnostic journals one immutable START event for the exact prepared
+attempt. Fixed PostgreSQL Risk and the TypeScript reducer check the same
+current evidence before COMMIT. The event stays inside both proof deadlines
+and the original admission. Historical replay still requires current scope
+and epochs.
+
+All five targeted PostgreSQL 17.11 cases passed with `fsync=on` and a
+`NOSUPERUSER NOBYPASSRLS` migration owner. The cases covered exact concurrent
+replay, a missing PREPARED attempt, policy tightening through the restricted
+role, conflicting selectors, uncertain COMMIT, rule retirement and epoch
+revocation. The original hold and financial counts stayed equal. Compiled
+readback recovered the same state after an actual database restart. Clean
+redeployment preserved all 74 migrations and required the diagnostic SQL for
+the START journal. The successful scratch cluster was removed after saving
+the evidence. Server log SHA-256
+`6c28a084b73ff96e30c2a7d984b893b8a393f5603758331895f7523344ea110f`.
+
+The complete Windows runs passed 6,780 unit and 41 HTTP tests. Formatting,
+documentation, lint, root type checking and the Paper Engine build passed.
+
+PHASE 13 stays IN_PROGRESS. START migration packaging, successor execution,
+negative terminal transitions and independent CI remain pending.
+
+## Migration 74 for the successor PREPARED journal — 29 November 2026
+
+The new migration contracts reproduced the missing deployment on the
+73-migration chain. They now pin the ordered 1–73 fingerprint and check that
+the migration adds one private journal and keeps each existing RPC route.
+The native harness requires all 74 migrations and rejects a secondary at 73
+before cloning any actor. The prior case counts and deadlines are retained.
+
+Prisma deployed 73 to a disposable Windows PostgreSQL 17.11 cluster with
+`fsync=on` and a `NOSUPERUSER NOBYPASSRLS` migration owner. The native fixture
+then committed a real PAPER execution and a real successor reservation. Deploy
+73→74 and a second deploy preserved the old table rows, function identities,
+owners, grants and other function bodies. The new journal started empty and
+remained private with forced RLS. Compiled reopen recovered the same reserved
+basis and found no inferred PREPARED attempt.
+
+All 15 selected successor scenarios passed on the upgraded database. Compiled
+readback returned the exact PREPARED descriptor after an actual PostgreSQL
+restart. A fresh database deployed all 74 migrations and had empty journals.
+Prisma schema validation and the Paper Engine build passed. The reports and
+server log were saved before removing the stopped PASS cluster. Server log
+SHA-256 `8ec8515f01bca4cf29f0c7a844358e5392c71e5274d342a3601be6d914acf381`.
+
+The complete Windows unit and HTTP runs passed all 6,780 and 41 tests,
+respectively. Repository formatting, documentation, lint and root type
+checking passed.
+
+Independent CI and the successor handoff are pending. PHASE 13 stays
+IN_PROGRESS.
+
+## Atomic PREPARED for the reserved PAPER successor — 29 November 2026
+
+The unit RED distinguished the old facts-only call from the new proof RPC.
+With the previous SQL loaded on PostgreSQL, both direct-role cases returned
+`PAPER_ADMISSION_INPUT`. The affirmative case and the case with a tightened
+policy both needed the new fixed proof. An initial candidate install also
+exposed a PostgreSQL syntax error in the journal route check. Parentheses
+around the `CASE` expression corrected the parser error.
+
+The first native execution passed 14 of 15 cases. The existing equivalent
+ticker scenario expired on its final read. Its fixture now reads the original
+trade from its independent journal and runs the initial independent reads
+together. The applied publication, duplicate result, same trade identity and
+unchanged deadline assertions are retained. Source deadlines are unchanged.
+
+The diagnostic writer verifies current Risk on both sides of the database
+boundary, then commits an immutable `PREPARED` attempt with the original
+admission identity and deadline. The journal holds a hashed proof of the
+current cash, book, policies, runtime, market and UTC loss sources. A separate
+read recovers the stored attempt after an uncertain COMMIT.
+
+All 15 selected cases passed on Windows PostgreSQL 17.11 with `fsync=on`
+and a `NOSUPERUSER NOBYPASSRLS` migration owner. They verified one journal
+record under concurrent exact requests, replay after rule retirement, lost
+COMMIT recovery, authorization revocation and direct-role policy rejection.
+The role has no direct journal or helper access. A journal update was
+rejected, and no pristine, START or native attempt was added for the target.
+Financial row counts and debits stayed equal. The 73-migration deployment
+and empty reset passed. The PASS scratch cluster was removed after saving the
+reports and server log. Server log SHA-256
+`3a97024d47a36afb77e577f77f121f26100bee4aad9c5f63f4fa3aaa58539963`.
+
+The initial parallel Windows regression reported two HTTP timeouts and six
+failures in the native runner's timing and child-process tests. The isolated
+repeats with the standard Vitest loader passed all 6,777 unit and 41 HTTP
+tests with the original limits. Formatting, documentation, full lint, root
+type checking and the Paper Engine build passed.
+
+The fixture over migration 73 is still opt-in. Migration packaging,
+independent CI and the successor handoff remain open. PHASE 13 stays
+IN_PROGRESS.
+
+## Current Risk for the reserved PAPER successor — 28 November 2026
+
+The RED unit test reproduced rejection of a preparation packet that carries
+the current tenant cash, intent frequency and issued capability. The port now
+authenticates that inventory inside the same bounded reconciliation transaction
+and invokes common Risk on the retained order and debit. Focused tests reject
+missing accounts, a changed notional and missing capability features. The
+existing loss, market, ownership and post-COMMIT expiry checks still apply.
+
+The first native attempt passed six cases and rejected two at the existing
+market freshness bound. The Risk result had already succeeded before one of
+those subsequent reads expired. The positive and tightened-policy evaluations
+were moved to independent fixtures so they do not share an aging lease. The
+first attempt's evidence was retained.
+
+The isolated repeat passed all ten selected PostgreSQL 17.11 cases with
+`fsync=on`. It covered matching the original debit, rejection after a tighter
+policy, the extra-draft boundary and lost COMMIT followed by an explicit read.
+All 73 migrations deployed and empty reset passed. The restricted runtime could
+call the reconciliation RPC while the new inventory helper stayed private.
+The PASS scratch cluster was removed after stopping it and saving the reports
+and server log. Server log SHA-256
+`19e5fd6842fb61599cca7a8650b833c5ce5781463e4d51879f3e4ec4a4d1fb97`.
+
+On Windows, all 6,777 unit tests across 508 files and all 41 HTTP tests passed.
+Repository formatting and lint, documentation checks, root type checking and
+the Paper Engine build passed.
+
+This remains an opt-in diagnostic over migration 73. The successful Risk check
+does not write PREPARED, reserve a second debit or return a grant or permit.
+Atomic PREPARED persistence and independent CI remain open. PHASE 13 stays
+IN_PROGRESS.
+
+## UTC loss for successor preparation — 28 November 2026
+
+The RED unit test reproduced rejection of a prerequisites packet carrying UTC
+loss evidence. The port now binds the original checkpoint, current market
+hashes and Portfolio book, recomputes the projection and reprices the executed
+quantity. The tests reject forged equity and a batch of 129 valid-shaped
+points. The diagnostic SQL folds at most 128 unconsumed journal events without
+advancing the loss head.
+
+Seven scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`, all 73
+migrations and owner-installed diagnostic SQL. The new scenarios checked the
+USDT equity peak after a price decline, retained realized fees and rejection
+of an unconsumed gap after the book recovered. The stored loss head hashes,
+checkpoint and journal counts, and financial effects stayed equal. Empty reset
+passed. The verified log and reports were saved before removing the successful
+scratch cluster.
+
+The first native attempt exposed an ambiguous `price` name in the SQL path for
+new marks. A later attempt and a separate fresh-deploy run also recorded
+`PAPER_RUNTIME_CORRUPT` in the existing scenario setup. The cause of that setup
+failure was unconfirmed. A fresh run with clock logging passed all seven cases
+under the same guards and deadlines. The RED reports and stopped clusters were
+retained.
+
+Windows regression passed all 6,777 unit tests across 508 files and all 41 HTTP
+tests. Changed-file formatting, documentation checks, full lint, root type
+checking and the Paper Engine build passed.
+
+The preflight remains diagnostic. Composing the full preparation Risk input,
+recording PREPARED and passing independent CI remain open. PHASE 13 stays
+IN_PROGRESS.
+
+## Market capture for successor preparation — 27 November 2026
+
+The RED unit result reproduced rejection of a preparation packet with current
+market evidence. The new packet carries the exact durable book, ticker and
+trade references under the existing market-partition locks. The port verifies
+hashes, lossless revisions, instrument and rule binding, and original market
+clocks. It rejects invalid evidence and uses the oldest selected market clock
+when bounding validity.
+
+All 6,777 unit tests and 41 HTTP tests passed on Windows. The focused test
+also checked expiry of a trade publication during COMMIT. Changed-file
+formatting, documentation checks, lint, type checking and the Paper Engine
+build passed.
+
+The first native bid-conflict test reached the original Risk deadline before
+it isolated ticker comparison. A shorter case then reproduced the defect on
+PostgreSQL. The reader returned evidence for two observations at the same
+native time with identical last prices and different bids. The comparison now
+covers the complete ticker content apart from receipt and exchange clocks.
+
+Five isolated scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`,
+Prisma migration 73 and the owner-installed diagnostic SQL. They verified
+selection of a newer book, the existing trade, an unchanged snapshot lease
+after an equivalent ticker duplicate, rejection of conflicting equal-time
+ticker data and rejection of a trade gap. The earlier authority, policy and
+uncertain-COMMIT cases also passed. Retained financial effects stayed equal.
+Populated upgrade, redeploy, compiled historical reopen and empty reset
+passed. The successful reports and verified server log were retained before
+removing the temporary cluster.
+
+This checkpoint leaves UTC loss integration, PREPARED persistence and
+independent CI open. PHASE 13 remains IN_PROGRESS.
+
+## PostgreSQL preflight for one reserved successor — 27 November 2026
+
+The first RED unit result found no preparation-prerequisites reader. A second
+RED result showed that a proof could expire while its read COMMIT was settling.
+The port now verifies the lease before and after COMMIT. It uses one restricted
+RPC to read the original commitment and current prerequisites and preserves the
+existing uncertain-COMMIT contract.
+
+All 114 targeted tests, 6,777 unit tests and 41 HTTP tests passed on Windows.
+Formatting for changed files, documentation checks, repository lint, type
+checking and the compiled Paper Engine build also passed.
+
+Both native scenarios passed on Windows PostgreSQL 17.11 with `fsync=on`,
+migration 73 deployed by Prisma and the diagnostic SQL installed by the
+non-bypass owner. The restricted actor could execute reconciliation and could
+not invoke the private helper. The tests read the current policy after reopen,
+proved the original hold and stable financial effect counts, recovered from a
+lost COMMIT and rejected paused state, a retired rule and a changed session
+epoch. Populated upgrade, redeploy, compiled historical reopen and empty reset
+also passed. The successful reports and checksum-verified log were kept before
+removing the scratch cluster.
+
+The [diagnostic SQL, now packaged as migration 74](../../packages/database/prisma/migrations/202611290001_paper_postexecution_prepared/migration.sql)
+is tested by `vitest.postexecution-prerequisites.config.ts` after a disposable
+database has all 73 migrations and the diagnostic SQL. No migration is added.
+Fresh market and UTC loss evidence, PREPARED persistence and independent CI
+remain open. PHASE 13 remains IN_PROGRESS.
+
+## Fresh Risk calculation for one reserved successor — 25 November 2026
+
+Work is isolated from the verified PR 80 source at
+`4d997e5f6583ec7911612cd532abea6ab6d989f5`. The first RED run found no
+calculator. Three later cases reproduced expiry conflation, unverified
+liquidity and an available-cash limit that passed using the aggregate fee but
+failed after conservative per-lot rounding. The current 357 targeted tests
+passed, including 23 new scenarios covering exact count-once accounting,
+changed policy and rules, paused or unhealthy sources, UNKNOWN holds and the
+original deadlines.
+
+On Windows, all 6,776 unit and 41 HTTP tests passed. Changed-file formatting,
+documentation checks, repository lint, type checking and the compiled Paper
+Engine build passed.
+
+The two Windows PostgreSQL 17.11 historical-reader cases passed with migration
+73 applied. The database reservation expiry matched the decoded historical
+result. Populated 72→73 upgrade, redeploy, compiled reopen and empty reset
+passed. The successful report and server log were retained and its scratch
+cluster was removed.
+
+The independent CI of PR 80 applies to its original SHA. The new calculation
+is local and the fresh PostgreSQL capture, authorization and PREPARED journal
+are pending. PHASE 13 remains IN_PROGRESS.
+
+## Additive migration 73 for the historical preparation basis — 25 November 2026
+
+Both migration contract tests failed before migration 73 was added. They now
+pin the names and bytes of migrations 1–72 and check that the existing
+reconciliation function gains only the new branch. The 234 targeted checks
+passed. The native harness checks the same 24 owner suites and 49 writer cases
+with unchanged deadlines and requires the complete migration chain.
+
+On Windows PostgreSQL 17.11 with `fsync=on`, Prisma applied migration 73 to a
+database with a committed execution and its genuine successor reservation.
+Redeploy preserved every captured row, all existing function identities and
+privileges, and the private helper's restricted access. The compiled reader
+reopened the same book and hold. Two isolated native scenarios covered the
+stricter-policy replay and recovery after a lost COMMIT reply. A fresh scratch
+database redeployed all 73 migrations, with empty postexecution storage and
+the expected RPC privileges. The first native invocation selected a fixture
+that required migration 72 before the 71→72 seed step. Its failed report was
+retained. The successful report and verified server log were saved before its
+scratch database was removed.
+
+Independent CI is required for publication. PHASE 13 remains IN_PROGRESS.
+Fresh preparation Risk is pending. PAPER/LIVE financial dispatch and positive
+native collateral credit remain disabled.
+
+## Historical postexecution preparation basis candidate — 25 November 2026
+
+The eight new contract tests failed first because the private reservation
+port lacked `readPreparationBasis`. The reader now reconstructs the original
+reservation at its persisted event time. It checks the exact cause, target,
+receipt, successor hold and Portfolio book through the existing restricted
+reconciliation channel. Before returning the evidence, it verifies the original
+Risk result and the reducer's zero-posting transition. The targeted suite passed
+all 90 cases.
+
+Two opt-in tests passed on Windows PostgreSQL 17.11 with `fsync=on`, all 72
+published migrations and restricted actors. They exercised exact evidence after
+reopening the port and replacing the policy, rejection of a conflicting key,
+an absent lookup, and explicit recovery after the COMMIT response was lost. The
+original execution receipt and database effect counts stayed equal. In the first
+diagnostic run, the transport fixture filtered the wrong RPC tag and missed the
+lost COMMIT case. That RED report and its stopped scratch cluster were retained.
+The corrected run's JSON and checksum-verified server log were retained before
+its scratch cluster was removed.
+
+The candidate also passed full repository formatting, documentation, lint and
+type checks, all 6,750 unit tests and 41 HTTP tests on Windows. Published
+migrations 1–72 and CI workflows match the accepted main checkpoint.
+
+At this checkpoint the SQL was an opt-in diagnostic fixture. Migration
+packaging, independent CI and fresh preparation Risk were pending.
+
+## Accepted main checkpoint — 25 November 2026
+
+Protected [PR 79](https://github.com/dendenden-boop/tradeGPTbot/pull/79)
+was squash merged as `5e9aa485a4bf47e6f5ca9b6975f42508b423c396`.
+The independent [main Platform run](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/45579625622)
+and [main CodeQL run](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/45579625682)
+passed. Verified reports cover 6,742 unit and 41 HTTP tests on each OS,
+1,528 PostgreSQL tests, 24 owner suites, 49 writer cases and zero dependency
+audit findings. All seven artifact digests matched GitHub. The 71 previous
+migration files match their published bytes. Migration 72 passed populated
+upgrade, redeploy, reset and compiled recovery. The Linux case for 300
+instruments passed in 16.042 seconds under its original 30-second deadline.
+
+That merge cleared its own HOLD. PHASE 13 remains IN_PROGRESS. Financial
+PAPER/LIVE dispatch and positive native collateral credit remain disabled.
+
 ## Additive postexecution migration 72 — 24 November 2026
 
 Work started from `cc53ed6b5441cc561538162db88e21c8c18d2853`. GitHub's

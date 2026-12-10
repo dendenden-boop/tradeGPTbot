@@ -15,7 +15,7 @@ const load = async () => {
 
 it.each(
   ['test-integration.mjs', 'test-database.mjs'].flatMap((file) =>
-    ['owners', 'cohorts'].map((scope) => ({ file, scope })),
+    ['owners', 'owner-suites', 'owner-upgrades', 'cohorts'].map((scope) => ({ file, scope })),
   ),
 )(
   'actual $file rejects $scope without the common window before Docker or SQL',
@@ -43,14 +43,17 @@ it.each(['failure', 'cancelled', 'skipped', '', 'unknown'])(
   },
 );
 
-it.each(['owners', 'cohorts'])('requires explicit isolated native scope %s', (mode) => {
-  expect(integrationProof([`--proof=${mode}`])).toMatchObject({
-    mode,
-    timeoutMs: 1020000,
-    dependencies: true,
-    databaseArgs: [`--proof=${mode}`],
-  });
-});
+it.each(['owners', 'owner-suites', 'owner-upgrades', 'cohorts'])(
+  'requires explicit isolated native scope %s',
+  (mode) => {
+    expect(integrationProof([`--proof=${mode}`])).toMatchObject({
+      mode,
+      timeoutMs: 1020000,
+      dependencies: true,
+      databaseArgs: [`--proof=${mode}`],
+    });
+  },
+);
 
 it('does not accept the former three-result gate without an owner result', () => {
   expect(() =>
@@ -87,7 +90,7 @@ it.each(['budgetMs', 'deadlineMs', 'startedAtMs', 'extra'])(
   },
 );
 
-it('rejects two successful isolated reports outside the one common deadline', async () => {
+it('requires three distinct native proofs inside one common deadline', async () => {
   const { createNativeWindow, requireNativeWindowReports } = await load();
   const window = createNativeWindow(identity, clock);
   const report = (scope, project) => ({
@@ -97,47 +100,77 @@ it('rejects two successful isolated reports outside the one common deadline', as
     nativeWindow: window,
     startedAt: new Date(clock + 1000).toISOString(),
     completedAt: new Date(clock + 900000).toISOString(),
-    ownerSuites: scope === 'owners' ? 'COMPLETE' : 'DELEGATED',
+    ownerSuites: scope === 'owner-suites' ? 'COMPLETE' : 'DELEGATED',
+    populatedUpgrades: { 'owner-suites': 'DELEGATED', 'owner-upgrades': 'COMPLETE' }[scope],
     nativeCohorts: scope === 'cohorts' ? 'COMPLETE' : 'DELEGATED',
     isolatedReset: scope === 'cohorts' ? 'PASS' : 'DELEGATED',
   });
-  const owners = report('owners', 'ctp-integration-1-111111111111');
+  const owners = report('owner-suites', 'ctp-integration-1-111111111111');
+  const upgrades = report('owner-upgrades', 'ctp-integration-3-333333333333');
   const cohorts = report('cohorts', 'ctp-integration-2-222222222222');
-  expect(() => requireNativeWindowReports(owners, cohorts, window)).not.toThrow();
+  expect(() => requireNativeWindowReports(owners, upgrades, cohorts, window)).not.toThrow();
   expect(() =>
-    requireNativeWindowReports(owners, { ...cohorts, project: owners.project }, window),
+    requireNativeWindowReports(owners, { ...upgrades, project: owners.project }, cohorts, window),
   ).toThrow('NATIVE_PROOFS_INCOMPLETE');
+  expect(() => requireNativeWindowReports(owners, undefined, cohorts, window)).toThrow(
+    'NATIVE_PROOFS_INCOMPLETE',
+  );
   expect(() =>
     requireNativeWindowReports(
       owners,
       {
-        ...cohorts,
+        ...upgrades,
         completedAt: new Date(clock + 1020001).toISOString(),
       },
+      cohorts,
       window,
     ),
   ).toThrow('NATIVE_PROOFS_INCOMPLETE');
   expect(() =>
-    requireNativeWindowReports({ ...owners, ownerSuites: 'DELEGATED' }, cohorts, window),
+    requireNativeWindowReports({ ...owners, ownerSuites: 'DELEGATED' }, upgrades, cohorts, window),
   ).toThrow('NATIVE_PROOFS_INCOMPLETE');
   expect(() =>
-    requireNativeWindowReports(owners, { ...cohorts, isolatedReset: 'DELEGATED' }, window),
+    requireNativeWindowReports(
+      owners,
+      upgrades,
+      { ...cohorts, isolatedReset: 'DELEGATED' },
+      window,
+    ),
+  ).toThrow('NATIVE_PROOFS_INCOMPLETE');
+  expect(() =>
+    requireNativeWindowReports(
+      owners,
+      { ...upgrades, populatedUpgrades: 'DELEGATED' },
+      cohorts,
+      window,
+    ),
+  ).toThrow('NATIVE_PROOFS_INCOMPLETE');
+  expect(() =>
+    requireNativeWindowReports(
+      owners,
+      { ...upgrades, nativeWindow: createNativeWindow({ ...identity, attempt: '2' }, clock) },
+      cohorts,
+      window,
+    ),
   ).toThrow('NATIVE_PROOFS_INCOMPLETE');
 });
 
-it.each(['owners', 'cohorts'])('rejects an unspecified or falsely complete %s report', (mode) => {
-  expect(() =>
-    requireDatabaseProofReport(
-      {
-        status: 'PASS',
-        proofScope: mode,
-        authenticatedRuntime: 'PASS',
-        authenticationHardening: 'PASS',
-      },
-      mode,
-    ),
-  ).toThrow('INTEGRATION_PROOF_INCOMPLETE');
-});
+it.each(['owners', 'owner-suites', 'owner-upgrades', 'cohorts'])(
+  'rejects an unspecified or falsely complete %s report',
+  (mode) => {
+    expect(() =>
+      requireDatabaseProofReport(
+        {
+          status: 'PASS',
+          proofScope: mode,
+          authenticatedRuntime: 'PASS',
+          authenticationHardening: 'PASS',
+        },
+        mode,
+      ),
+    ).toThrow('INTEGRATION_PROOF_INCOMPLETE');
+  },
+);
 
 it('keeps owners and cohorts mandatory in separate VMs with a common budget producer', async () => {
   const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -147,6 +180,7 @@ it('keeps owners and cohorts mandatory in separate VMs with a common budget prod
     workflow.match(/CTP_NATIVE_WINDOW: \$\{\{ needs.native-window.outputs.window \}\}/gu),
   ).toHaveLength(3);
   expect(workflow).toContain('needs: [native, native-owners, auth, smoke, native-window]');
-  expect(workflow).toContain('run: pnpm test:integration --proof=owners');
+  expect(workflow).toContain('proof: owner-suites');
+  expect(workflow).toContain('proof: owner-upgrades');
   expect(workflow).toContain('run: pnpm test:integration --proof=cohorts');
 });
