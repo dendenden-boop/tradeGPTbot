@@ -1,5 +1,46 @@
 # PHASE 13 verification
 
+## BLOCK 1 independent CI and migration 83 reset — 10 December 2026
+
+[Draft PR #81](https://github.com/dendenden-boop/tradeGPTbot/pull/81) tests
+`9a52f02c503b8144c15325265f38641ab4b7434e`. The PR test tree matches the
+published source tree. Both Platform runs completed RED. Ubuntu and Windows
+each passed 6,853 unit and 41 HTTP tests. Both runs passed the Docker smoke
+job, all 24 restricted-owner suites, the new reauthorization, writer and
+terminal-release cases, and all 1,528 PostgreSQL cases before reset.
+Both CodeQL workflows and the separate security check passed.
+All 14 artifact ZIPs matched their advertised SHA-256 digests.
+[Push Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542052659) ·
+[PR Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542215488) ·
+[Push CodeQL](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542052533) ·
+[PR CodeQL](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48542215310).
+
+Both Auth and PostgreSQL jobs failed their reset assertion because the
+historical PREPARED journal verifier expected the exact pre-83 trigger
+inventory. The valid `successor_terminal_preparation` guard added by
+migration 83 appeared as an extra trigger. The aggregate Real services and
+Docker gate correctly failed. The local PostgreSQL RED reproduced the same
+assertion after dropping and redeploying an isolated fixture database.
+
+The local runner now supplies the explicit migration 83 trigger inventory
+to both reset paths. The historical checks retain their exact expectations
+at the earlier migration cuts. The new check requires all seven terminal
+guards on their specified relations with exact names, trigger function,
+event, enabled status and timing. Native PostgreSQL 17.11 with `fsync=on`
+recreated the fixture database and applied all 83 migrations. The verifier
+passed, rejected a disabled guard, and passed again after rollback. The
+focused migration, historical harness and proof regression passed 118
+tests. This correction changes validation and evidence only.
+
+| Local reset evidence                          | SHA-256                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------ |
+| PostgreSQL RED                                | `47d1ffa8d09b55fcd1121f92fba00b60a17537c39266501a59cde4a035af5654` |
+| PostgreSQL GREEN and disabled-guard rejection | `93f68b4b92aac4f4cc75124d6ae166c12f8ea920aa7b7cbde6e455a790b33b64` |
+| Focused regression                            | `0ff2fe5d4c7fd5951d921990a0bef3afc112ad6e9b20773fc621112f01c5127f` |
+
+BLOCK 1 stays on HOLD. The published PR SHA remains RED and this local
+correction still requires independent CI. PHASE 13 remains IN_PROGRESS.
+
 ## BLOCK 1 terminal release and exact recovery — 10 December 2026
 
 Starting HEAD `84a2518f8002344c63aaabc6c03af8f37c87b931`. A PostgreSQL RED

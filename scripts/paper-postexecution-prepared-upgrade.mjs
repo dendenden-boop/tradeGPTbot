@@ -148,8 +148,8 @@ export async function verifySuccessorJournalUpgrade(db, before, journal) {
   await verifySuccessorJournalStorage(db, journal, true);
 }
 
-export const verifyPaperPostexecutionPreparedStorage = (db, nonBypass) =>
-  verifySuccessorJournalStorage(db, preparedJournal, nonBypass);
+export const verifyPaperPostexecutionPreparedStorage = (db, nonBypass, extraTriggers = []) =>
+  verifySuccessorJournalStorage(db, { ...preparedJournal, extraTriggers }, nonBypass);
 
 export const verifyPaperPostexecutionPreparedUpgrade = (db, before) =>
   verifySuccessorJournalUpgrade(db, before, preparedJournal);

@@ -68,6 +68,12 @@ const successorTerminalReview = JSON.parse(
     'utf8',
   ),
 );
+const terminalResetReview = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/successor-terminal-release-reset-harness-review.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function restore(review, text, code) {
   if (!review) return text;
@@ -88,7 +94,8 @@ export function beforePostexecutionBasisMigration(
   text,
   code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
 ) {
-  const terminal = restore(successorTerminalReview[file], text, code);
+  const reset = restore(terminalResetReview[file], text, code);
+  const terminal = restore(successorTerminalReview[file], reset, code);
   const reauthorization = restore(successorCommitReview[file], terminal, code);
   const source = restore(reauthorizationReview[file], reauthorization, code);
   const origin = restore(successorSourceReview[file], source, code);

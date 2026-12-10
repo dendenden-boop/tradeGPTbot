@@ -10,7 +10,6 @@ import {
 } from './paper-postexecution-basis-upgrade.mjs';
 import {
   verifyCompiledPaperPostexecutionPreparedUpgrade,
-  verifyPaperPostexecutionPreparedStorage,
   verifyPaperPostexecutionPreparedUpgrade,
 } from './paper-postexecution-prepared-upgrade.mjs';
 import {
@@ -27,13 +26,9 @@ import {
 } from './paper-postexecution-unknown-upgrade.mjs';
 import {
   verifyCompiledPaperPostexecutionStartAmbiguityUpgrade,
-  verifyPaperPostexecutionStartAmbiguityStorage,
   verifyPaperPostexecutionStartAmbiguityUpgrade,
 } from './paper-postexecution-start-ambiguity-upgrade.mjs';
-import {
-  verifyPaperPostexecutionStartOriginReset,
-  verifyPaperPostexecutionStartOriginUpgrade,
-} from './paper-postexecution-start-origin-upgrade.mjs';
+import { verifyPaperPostexecutionStartOriginUpgrade } from './paper-postexecution-start-origin-upgrade.mjs';
 import { verifyPaperSuccessorExecutionSourceUpgrade } from './paper-successor-execution-source-upgrade.mjs';
 import {
   verifyPaperPostexecutionReauthorizationStorage,
@@ -44,7 +39,7 @@ import {
   verifyPaperSuccessorExecutionCommitUpgrade,
 } from './paper-successor-execution-commit-upgrade.mjs';
 import {
-  verifyPaperSuccessorTerminalReleaseStorage,
+  verifyPaperSuccessorTerminalReleaseReset,
   verifyPaperSuccessorTerminalReleaseUpgrade,
 } from './paper-successor-terminal-release-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
@@ -5777,11 +5772,8 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   // END PAPER CURRENT ORDER RISK RESET_ADMISSIONRESET
   await verifyPaperPostexecutionStorage(admissionReset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(admissionReset, false);
-  await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
-  await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
-  await verifyPaperPostexecutionStartOriginReset(admissionReset, false);
   await verifyPaperSuccessorExecutionCommitStorage(admissionReset, false);
-  await verifyPaperSuccessorTerminalReleaseStorage(admissionReset, false);
+  await verifyPaperSuccessorTerminalReleaseReset(admissionReset, false);
   await verifyPaperPostexecutionReauthorizationStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
@@ -6096,11 +6088,8 @@ async function resetDatabaseProof(fresh) {
   // END PAPER CURRENT ORDER RISK RESET_RESET
   await verifyPaperPostexecutionStorage(reset, { nonBypass: false, empty: true });
   await verifyPaperPostexecutionBasisStorage(reset, false);
-  await verifyPaperPostexecutionPreparedStorage(reset, false);
-  await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
-  await verifyPaperPostexecutionStartOriginReset(reset, false);
   await verifyPaperSuccessorExecutionCommitStorage(reset, false);
-  await verifyPaperSuccessorTerminalReleaseStorage(reset, false);
+  await verifyPaperSuccessorTerminalReleaseReset(reset, false);
   await verifyPaperPostexecutionReauthorizationStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH

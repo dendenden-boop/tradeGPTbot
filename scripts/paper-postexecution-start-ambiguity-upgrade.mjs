@@ -138,9 +138,21 @@ async function verifyFences(db) {
   );
 }
 
-export async function verifyPaperPostexecutionStartAmbiguityStorage(db, nonBypass) {
-  await verifySuccessorJournalStorage(db, request, nonBypass);
-  await verifySuccessorJournalStorage(db, ambiguity, nonBypass);
+export async function verifyPaperPostexecutionStartAmbiguityStorage(
+  db,
+  nonBypass,
+  { requestTriggers = [], ambiguityTriggers = [] } = {},
+) {
+  await verifySuccessorJournalStorage(
+    db,
+    { ...request, extraTriggers: requestTriggers },
+    nonBypass,
+  );
+  await verifySuccessorJournalStorage(
+    db,
+    { ...ambiguity, extraTriggers: [...ambiguity.extraTriggers, ...ambiguityTriggers] },
+    nonBypass,
+  );
   await verifyFences(db);
 }
 

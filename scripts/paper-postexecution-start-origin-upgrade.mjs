@@ -45,7 +45,11 @@ export async function verifyPaperPostexecutionStartOriginUpgrade(db, before) {
   await verifyOriginLink(db);
 }
 
-export async function verifyPaperPostexecutionStartOriginReset(db, nonBypass) {
+export async function verifyPaperPostexecutionStartOriginReset(
+  db,
+  nonBypass,
+  { startTriggers = [], stopTriggers = [], unknownTriggers = [] } = {},
+) {
   const guard = (tgname, routine, tgtype = 7) => ({ tgname, tgtype, tgenabled: 'O', routine });
   await verifyPaperPostexecutionStartStorage(db, nonBypass, [
     guard(
@@ -55,18 +59,21 @@ export async function verifyPaperPostexecutionStartOriginReset(db, nonBypass) {
     guard('postexecution_start_excludes_not_sent', 'ctp_paper.guard_postexecution_start_or_stop()'),
     guard('postexecution_start_matches_request', 'ctp_paper.guard_postexecution_start_request()'),
     guard('record_postexecution_start_origin', 'ctp_paper.record_postexecution_start_origin()', 5),
+    ...startTriggers,
   ]);
   await verifyPaperPostexecutionStopStorage(db, nonBypass, [
     guard(
       'postexecution_not_sent_excludes_request',
       'ctp_paper.guard_postexecution_start_request()',
     ),
+    ...stopTriggers,
   ]);
   await verifyPaperPostexecutionUnknownStorage(db, nonBypass, [
     guard(
       'postexecution_unknown_excludes_ambiguity',
       'ctp_paper.guard_postexecution_start_ambiguity()',
     ),
+    ...unknownTriggers,
   ]);
   await verifyPaperPostexecutionStartOriginStorage(db, nonBypass);
 }
