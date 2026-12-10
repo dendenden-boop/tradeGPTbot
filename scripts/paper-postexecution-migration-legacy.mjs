@@ -74,6 +74,9 @@ const terminalResetReview = JSON.parse(
     'utf8',
   ),
 );
+const ownerWindowReview = JSON.parse(
+  readFileSync(new URL('./fixtures/owner-window-harness-review.json', import.meta.url), 'utf8'),
+);
 
 function restore(review, text, code) {
   if (!review) return text;
@@ -89,12 +92,24 @@ function restore(review, text, code) {
   return text;
 }
 
+export function beforeOwnerWindowPartition(
+  file,
+  text,
+  code = 'PAPER_OWNER_WINDOW_REVIEW_REQUIRED',
+) {
+  return restore(ownerWindowReview[file], text, code);
+}
+
 export function beforePostexecutionBasisMigration(
   file,
   text,
   code = 'PAPER_POSTEXECUTION_BASIS_REVIEW_REQUIRED',
 ) {
-  const reset = restore(terminalResetReview[file], text, code);
+  const reset = restore(
+    terminalResetReview[file],
+    beforeOwnerWindowPartition(file, text, code),
+    code,
+  );
   const terminal = restore(successorTerminalReview[file], reset, code);
   const reauthorization = restore(successorCommitReview[file], terminal, code);
   const source = restore(reauthorizationReview[file], reauthorization, code);

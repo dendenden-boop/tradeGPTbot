@@ -115,12 +115,23 @@ jobs:
           retention-days: 7
 
   native-owners:
-    name: Native migration owners
+    name: ${{ matrix.name }}
     needs: native-window
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Native migration owners
+            proof: owner-suites
+            artifact: bootstrap-native-owners
+          - name: Native populated upgrades
+            proof: owner-upgrades
+            artifact: bootstrap-native-upgrades
     env:
       CTP_NATIVE_WINDOW: ${{ needs.native-window.outputs.window }}
+      CTP_OWNER_PROOF: ${{ matrix.proof }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,13 +152,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:validate
       - run: pnpm build
-      - name: Verify all original restricted-owner suites and populated upgrades
-        run: pnpm test:integration --proof=owners
+      - name: Verify the selected native owner proof
+        run: pnpm test:integration --proof="$CTP_OWNER_PROOF"
       - name: Upload sanitized owner reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: bootstrap-native-owners
+          name: ${{ matrix.artifact }}
           path: test-results/
           if-no-files-found: error
           retention-days: 7
@@ -240,6 +251,10 @@ jobs:
         with:
           name: bootstrap-native-owners
           path: test-results/native-gate/owners
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: bootstrap-native-upgrades
+          path: test-results/native-gate/upgrades
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: bootstrap-docker

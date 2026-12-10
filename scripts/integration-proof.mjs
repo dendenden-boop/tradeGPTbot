@@ -4,8 +4,14 @@ const parentDeadlines = Object.freeze({
   database: 1020000,
   auth: 360000,
   owners: 1020000,
+  'owner-suites': 1020000,
+  'owner-upgrades': 1020000,
   cohorts: 1020000,
 });
+
+export const isOwnerProofScope = (mode) =>
+  ['owners', 'owner-suites', 'owner-upgrades'].includes(mode);
+export const isSharedNativeScope = (mode) => mode === 'cohorts' || isOwnerProofScope(mode);
 
 function plan(args, allowLegacy) {
   if (!Array.isArray(args) || args.length > 1 || args.some((arg) => typeof arg !== 'string'))
@@ -14,7 +20,9 @@ function plan(args, allowLegacy) {
   const mode =
     args.length === 0 || legacy
       ? 'full'
-      : /^--proof=(full|database|auth|owners|cohorts)$/u.exec(args[0])?.[1];
+      : /^--proof=(full|database|auth|owners|owner-suites|owner-upgrades|cohorts)$/u.exec(
+          args[0],
+        )?.[1];
   if (!mode) throw new Error('INTEGRATION_PROOF_ARGS');
   return Object.freeze({
     mode,
@@ -29,8 +37,9 @@ export const databaseProof = (args) => plan(args, false);
 
 // A successful partial process must not masquerade as full acceptance.
 export function requireDatabaseProofReport(report, mode) {
-  const delegated = ['database', 'owners', 'cohorts'].includes(mode);
-  const partial = ['owners', 'cohorts'].includes(mode);
+  const owner = isOwnerProofScope(mode);
+  const partial = isSharedNativeScope(mode);
+  const delegated = mode === 'database' || partial;
   if (
     !Object.hasOwn(parentDeadlines, mode) ||
     !report ||
@@ -43,12 +52,15 @@ export function requireDatabaseProofReport(report, mode) {
     (delegated
       ? report.requiredAuthJob !== 'Auth runtime and faults'
       : report.requiredAuthJob !== undefined) ||
-    report.paperSuccessorExecutionSourceUpgradePreserved !== (mode === 'auth' ? undefined : true) ||
+    report.paperSuccessorExecutionSourceUpgradePreserved !==
+      (mode === 'auth' || mode === 'owner-suites' ? undefined : true) ||
     report.paperSuccessorExecutionSourceResetValidated !==
-      (mode === 'auth' || mode === 'owners' ? undefined : true) ||
+      (mode === 'auth' || owner ? undefined : true) ||
     (mode === 'auth' && report.tests !== undefined) ||
-    (mode === 'owners' &&
-      (report.ownerSuites !== 'COMPLETE' ||
+    (owner &&
+      (report.ownerSuites !== (mode === 'owner-upgrades' ? 'DELEGATED' : 'COMPLETE') ||
+        report.populatedUpgrades !==
+          { 'owner-suites': 'DELEGATED', 'owner-upgrades': 'COMPLETE' }[mode] ||
         report.nativeCohorts !== 'DELEGATED' ||
         report.isolatedReset !== 'DELEGATED' ||
         report.tests !== undefined ||

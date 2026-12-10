@@ -122,7 +122,7 @@ import {
   verifyPaperExecutionStartStorage,
 } from './paper-execution-start-upgrade.mjs';
 // END PAPER EXECUTION START IMPORT
-import { databaseProof } from './integration-proof.mjs';
+import { databaseProof, isOwnerProofScope, isSharedNativeScope } from './integration-proof.mjs';
 // BEGIN NATIVE PARTITION IMPORT
 import {
   nativeWindowIdentity,
@@ -183,7 +183,7 @@ import { bookUpgradeFixtureOperation } from '../packages/database/test/fixtures/
 
 const proof = databaseProof(process.argv.slice(2));
 // BEGIN NATIVE PARTITION WINDOW
-const nativeWindow = ['owners', 'cohorts'].includes(proof.mode)
+const nativeWindow = isSharedNativeScope(proof.mode)
   ? readNativeWindow(process.env.CTP_NATIVE_WINDOW, nativeWindowIdentity())
   : undefined;
 // END NATIVE PARTITION WINDOW
@@ -1754,7 +1754,7 @@ async function runDatabaseProof() {
   );
 
   // BEGIN NATIVE PARTITION OWNER_WRAPPER
-  if (proof.mode !== 'cohorts') {
+  if (proof.mode !== 'cohorts' && proof.mode !== 'owner-upgrades') {
     // Run the complete physical certification contract against SECURITY DEFINER
     // functions owned by the non-BYPASSRLS migration owner as well as the fresh DB.
     await run(
@@ -2820,6 +2820,23 @@ async function runDatabaseProof() {
     // END PAPER EXECUTION COMMIT OWNER
   }
   // END NATIVE PARTITION OWNER_WRAPPER
+
+  if (proof.mode === 'owner-suites') {
+    remainingNativeBudget(nativeWindow);
+    outcome = {
+      ...outcome,
+      status: 'PARTIAL',
+      ownerSuites: 'COMPLETE',
+      populatedUpgrades: 'DELEGATED',
+      nativeCohorts: 'DELEGATED',
+      isolatedReset: 'DELEGATED',
+      requiredNativeJob: 'Native PostgreSQL and real services',
+      authenticatedRuntime: 'DELEGATED',
+      authenticationHardening: 'DELEGATED',
+      requiredAuthJob: 'Auth runtime and faults',
+    };
+    return;
+  }
 
   // Preserve a genuine published-35 receipt while a non-BYPASSRLS owner
   // backfills its immutable seal. FORCE RLS must not silently hide legacy rows.
@@ -5281,15 +5298,15 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   assert.equal(lifecycleUpgrade.numPendingTests, 0);
 
   // BEGIN NATIVE PARTITION OWNER_REPORT
-  if (proof.mode === 'owners') {
+  if (isOwnerProofScope(proof.mode)) {
     remainingNativeBudget(nativeWindow);
-    // All 19 original owner suites and their assertions above have settled.
-    // This is explicitly incomplete: cohorts and both reset tails are required
-    // from another physical cluster before the combined gate can accept it.
+    // The upgrade chain has completed. Its independent CI lane delegates the
+    // fresh restricted-owner suites to the other runner in the same window.
     outcome = {
       ...outcome,
       status: 'PARTIAL',
-      ownerSuites: 'COMPLETE',
+      ownerSuites: proof.mode === 'owner-upgrades' ? 'DELEGATED' : 'COMPLETE',
+      populatedUpgrades: proof.mode === 'owner-upgrades' ? 'COMPLETE' : undefined,
       nativeCohorts: 'DELEGATED',
       isolatedReset: 'DELEGATED',
       requiredNativeJob: 'Native PostgreSQL and real services',
@@ -6254,7 +6271,7 @@ try {
   const reportName =
     proof.mode === 'auth'
       ? 'database-auth'
-      : proof.mode === 'owners'
+      : isOwnerProofScope(proof.mode)
         ? 'database-owners'
         : 'database';
   // END NATIVE PARTITION REPORT_NAME

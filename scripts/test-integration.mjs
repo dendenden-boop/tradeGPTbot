@@ -2,7 +2,12 @@
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
-import { integrationProof, requireDatabaseProofReport } from './integration-proof.mjs';
+import {
+  integrationProof,
+  isOwnerProofScope,
+  isSharedNativeScope,
+  requireDatabaseProofReport,
+} from './integration-proof.mjs';
 // BEGIN CERTIFIED CLUSTER PARENT_IMPORT
 import { createOwnedSecondaryPostgres } from './owned-native-secondary.mjs';
 // END CERTIFIED CLUSTER PARENT_IMPORT
@@ -22,7 +27,7 @@ import {
 } from './docker-test-utils.mjs';
 
 const proof = integrationProof(process.argv.slice(2));
-const nativeWindow = ['owners', 'cohorts'].includes(proof.mode)
+const nativeWindow = isSharedNativeScope(proof.mode)
   ? readNativeWindow(process.env.CTP_NATIVE_WINDOW, nativeWindowIdentity())
   : undefined;
 const test = testEnvironment('integration');
@@ -143,14 +148,14 @@ try {
   const databaseReport = JSON.parse(
     await readFile(
       new URL(
-        `../test-results/${proof.mode === 'auth' ? 'database-auth' : proof.mode === 'owners' ? 'database-owners' : 'database'}.json`,
+        `../test-results/${proof.mode === 'auth' ? 'database-auth' : isOwnerProofScope(proof.mode) ? 'database-owners' : 'database'}.json`,
         import.meta.url,
       ),
       'utf8',
     ),
   );
   requireDatabaseProofReport(databaseReport, proof.mode);
-  for (const field of ['ownerSuites', 'nativeCohorts', 'isolatedReset'])
+  for (const field of ['ownerSuites', 'populatedUpgrades', 'nativeCohorts', 'isolatedReset'])
     outcome[field] = databaseReport[field];
   // BEGIN CERTIFIED CLUSTER PARENT_REPORT
   if (needsSecondary) {

@@ -241,22 +241,28 @@ it('actual gate accepts only complete artifacts from both isolated projects', as
       await mkdir(folder, { recursive: true });
       await writeFile(path.join(folder, name + '.json'), JSON.stringify(data));
     };
-    for (const scope of ['owners', 'cohorts']) {
+    let upgradeProof;
+    for (const [dir, scope, id] of [
+      ['owners', 'owner-suites', 1],
+      ['cohorts', 'cohorts', 2],
+      ['upgrades', 'owner-upgrades', 3],
+    ]) {
       const data = {
         status: 'PARTIAL',
         proofScope: scope,
         nativeWindow: window,
-        project: `ctp-integration-${scope === 'owners' ? 1 : 2}-111111111111`,
+        project: `ctp-integration-${id}-111111111111`,
         startedAt: new Date(window.startedAtMs + 10).toISOString(),
         completedAt: new Date(window.startedAtMs + 900000).toISOString(),
-        ownerSuites: scope === 'owners' ? 'COMPLETE' : 'DELEGATED',
+        ownerSuites: scope === 'owner-suites' ? 'COMPLETE' : 'DELEGATED',
+        populatedUpgrades: { 'owner-suites': 'DELEGATED', 'owner-upgrades': 'COMPLETE' }[scope],
         nativeCohorts: scope === 'cohorts' ? 'COMPLETE' : 'DELEGATED',
         isolatedReset: scope === 'cohorts' ? 'PASS' : 'DELEGATED',
         authenticatedRuntime: 'DELEGATED',
         authenticationHardening: 'DELEGATED',
         requiredAuthJob: 'Auth runtime and faults',
-        paperSuccessorExecutionSourceUpgradePreserved: true,
-        ...(scope === 'owners'
+        paperSuccessorExecutionSourceUpgradePreserved: scope === 'owner-suites' ? undefined : true,
+        ...(scope !== 'cohorts'
           ? { requiredNativeJob: 'Native PostgreSQL and real services' }
           : {
               requiredOwnerJob: 'Native migration owners',
@@ -264,8 +270,11 @@ it('actual gate accepts only complete artifacts from both isolated projects', as
               paperSuccessorExecutionSourceResetValidated: true,
             }),
       };
-      await store(scope, 'integration', data);
-      await store(scope, scope === 'owners' ? 'database-owners' : 'database', data);
+      if (dir === 'upgrades') upgradeProof = data;
+      else {
+        await store(dir, 'integration', data);
+        await store(dir, scope === 'cohorts' ? 'database' : 'database-owners', data);
+      }
     }
     for (const [name, data] of Object.entries(e.owners))
       await store('owners', name + '-owner-tests', data);
@@ -298,7 +307,15 @@ it('actual gate accepts only complete artifacts from both isolated projects', as
     await store('owners', 'paper-execution-commit-owner-tests', writer.merged);
     for (const [index, partition] of writerOwnerPartitions.entries())
       await store('owners', partition.report, JSON.parse(writer.raw[index].toString()));
+    // A successful matrix result and complete owner reports still cannot stand in for upgrades.
+    expect(execute().status).toBe(1);
+    await store('upgrades', 'integration', upgradeProof);
+    expect(execute().status).toBe(1);
+    await store('upgrades', 'database-owners', upgradeProof);
     expect(execute().status).toBe(0);
+    await store('upgrades', 'database-owners', { ...upgradeProof, populatedUpgrades: 'DELEGATED' });
+    expect(execute().status).toBe(1);
+    await store('upgrades', 'database-owners', upgradeProof);
     await store('cohorts', 'database', { status: 'PARTIAL', isolatedReset: 'DELEGATED' });
     expect(execute().status).toBe(1);
   } finally {

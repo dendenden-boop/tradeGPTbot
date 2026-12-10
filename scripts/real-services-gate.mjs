@@ -43,14 +43,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         await readFile(path.resolve('test-results/native-gate', dir, `${name}.json`), 'utf8'),
       );
     const owners = await load('owners', 'integration');
+    const upgrades = await load('upgrades', 'integration');
     const cohorts = await load('cohorts', 'integration');
-    requireNativeWindowReports(owners, cohorts, window);
+    requireNativeWindowReports(owners, upgrades, cohorts, window);
     const ownerDatabase = await load('owners', 'database-owners');
+    const upgradeDatabase = await load('upgrades', 'database-owners');
     const cohortDatabase = await load('cohorts', 'database');
-    requireDatabaseProofReport(ownerDatabase, 'owners');
+    requireDatabaseProofReport(ownerDatabase, 'owner-suites');
+    requireDatabaseProofReport(upgradeDatabase, 'owner-upgrades');
     requireDatabaseProofReport(cohortDatabase, 'cohorts');
-    requireNativeWindowReports(ownerDatabase, cohortDatabase, window);
-    if (ownerDatabase.project !== owners.project || cohortDatabase.project !== cohorts.project)
+    requireNativeWindowReports(ownerDatabase, upgradeDatabase, cohortDatabase, window);
+    if (
+      ownerDatabase.project !== owners.project ||
+      upgradeDatabase.project !== upgrades.project ||
+      cohortDatabase.project !== cohorts.project
+    )
       throw new Error('NATIVE_PROOFS_INCOMPLETE');
     const ownerTests = Object.fromEntries(
       await Promise.all(
@@ -77,7 +84,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       window,
     );
     console.log(
-      'Real services gate PASS: owners, native cohorts/reset, isolated Auth and containers completed successfully within the shared native deadline.',
+      'Real services gate PASS: owner suites, populated upgrades, native cohorts/reset, Auth and containers completed within their required deadlines.',
     );
   } catch {
     console.error('REAL_SERVICES_INCOMPLETE');

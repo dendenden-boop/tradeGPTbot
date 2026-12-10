@@ -36,11 +36,33 @@ it('isolated Auth retains the database reset proof after creating real Auth data
   expect(isolated).toContain('isolatedReset:');
 });
 
+it('keeps the owner suite exit before historical upgrades and closes upgrade evidence after the final test', async () => {
+  const runner = await readFile(new URL('./test-database.mjs', import.meta.url), 'utf8');
+  const wrapperStart = runner.indexOf('// BEGIN NATIVE PARTITION OWNER_WRAPPER');
+  const wrapperEnd = runner.indexOf('// END NATIVE PARTITION OWNER_WRAPPER', wrapperStart);
+  const history = runner.indexOf('const paperPrior = await mkdtemp(', wrapperEnd);
+  const lastUpgrade = runner.indexOf('assert.equal(lifecycleUpgrade.numPendingTests, 0);', history);
+  const finalOwnerReport = runner.indexOf('// BEGIN NATIVE PARTITION OWNER_REPORT', lastUpgrade);
+  expect(runner.slice(wrapperStart, wrapperEnd)).toContain(
+    "if (proof.mode !== 'cohorts' && proof.mode !== 'owner-upgrades')",
+  );
+  expect(runner.slice(wrapperEnd, history)).toMatch(
+    /if \(proof\.mode === 'owner-suites'\) \{[\s\S]*?populatedUpgrades: 'DELEGATED',[\s\S]*?return;/u,
+  );
+  expect(lastUpgrade).toBeGreaterThan(history);
+  expect(finalOwnerReport).toBeGreaterThan(lastUpgrade);
+  expect(runner.slice(finalOwnerReport)).toContain(
+    "populatedUpgrades: proof.mode === 'owner-upgrades' ? 'COMPLETE' : undefined,",
+  );
+});
+
 it.each([
   [[], 'full', true, 1020000],
   [['--proof=full'], 'full', true, 1020000],
   [['--proof=database'], 'database', true, 1020000],
   [['--proof=auth'], 'auth', false, 360000],
+  [['--proof=owner-suites'], 'owner-suites', true, 1020000],
+  [['--proof=owner-upgrades'], 'owner-upgrades', true, 1020000],
   [['--database-only'], 'full', false, 1020000],
 ])(
   'selects an explicit bounded proof without changing legacy Auth coverage %#',
@@ -129,11 +151,25 @@ const cohorts = {
   isolatedReset: 'PASS',
   requiredOwnerJob: 'Native migration owners',
 };
+const ownerSuites = {
+  ...owners,
+  proofScope: 'owner-suites',
+  populatedUpgrades: 'DELEGATED',
+  paperSuccessorExecutionSourceUpgradePreserved: undefined,
+};
+const ownerUpgrades = {
+  ...owners,
+  proofScope: 'owner-upgrades',
+  ownerSuites: 'DELEGATED',
+  populatedUpgrades: 'COMPLETE',
+};
 it.each([
   [full, 'full'],
   [database, 'database'],
   [auth, 'auth'],
   [owners, 'owners'],
+  [ownerSuites, 'owner-suites'],
+  [ownerUpgrades, 'owner-upgrades'],
   [cohorts, 'cohorts'],
 ])('accepts only a matching explicit report scope %#', (report, mode) => {
   expect(() => requireDatabaseProofReport(report, mode)).not.toThrow();
@@ -149,6 +185,15 @@ it.each([
   [{ ...database, requiredAuthJob: undefined }, 'database'],
   [{ ...database, authenticatedRuntime: 'PASS' }, 'database'],
   [{ ...full, requiredAuthJob: 'Auth runtime and faults' }, 'full'],
+  [owners, 'owner-upgrades'],
+  [{ ...ownerSuites, populatedUpgrades: 'COMPLETE' }, 'owner-suites'],
+  [{ ...ownerSuites, paperSuccessorExecutionSourceUpgradePreserved: true }, 'owner-suites'],
+  [{ ...ownerUpgrades, populatedUpgrades: undefined }, 'owner-upgrades'],
+  [
+    { ...ownerUpgrades, paperSuccessorExecutionSourceUpgradePreserved: undefined },
+    'owner-upgrades',
+  ],
+  [{ ...ownerUpgrades, ownerSuites: 'COMPLETE' }, 'owner-upgrades'],
   [full, 'unknown'],
 ])('rejects stale, partial or falsely complete report evidence %#', (report, mode) => {
   expect(() => requireDatabaseProofReport(report, mode)).toThrow('INTEGRATION_PROOF_INCOMPLETE');

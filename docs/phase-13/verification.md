@@ -1,5 +1,49 @@
 # PHASE 13 verification
 
+## BLOCK 1 owner proof shared window — 10 December 2026
+
+At `8b39b8c350f5f1649253b90970e50240fbc0d401`, the push owner proof
+finished 766.216 seconds into the shared 1,020-second window. In PR #81,
+the same fresh owner suites and writer proof reached 707.707 seconds.
+That left 312.293 seconds for the remaining serial work. The PR reached
+the end of the deployed-writer cases at 1,002.701 seconds and then reported
+`NATIVE_WINDOW_EXPIRED` before the late writer and terminal-release
+proofs completed. Auth, the PostgreSQL cohorts and reset passed on this
+SHA. [Push Platform](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48598635511) ·
+[PR owner failure](https://github.com/dendenden-boop/tradeGPTbot/actions/runs/48598650413/job/149344748172).
+
+The local correction assigns the 24 fresh restricted-owner suites and
+the complete populated-upgrade chain to two hosted matrix legs. Each
+leg uses its own Compose project and PostgreSQL cluster and receives the
+same run, attempt, tested SHA and absolute deadline from `native-window`.
+The historical upgrade and redeploy steps still run in their existing
+order, with all original assertions and operation budgets. The native
+cohort, Auth and Docker scopes retain their coverage. The required
+Real services gate requires both matrix artifacts and validates all
+three native scopes, distinct project identities and the original
+deadline. The unsplit `--proof=owners` entry point is still available.
+
+The new workflow contract failed against the old single-runner layout.
+The focused regression passed 166 tests after partitioning. The first
+full local run exposed two old assertions about the invocation and owner
+wrapper. Their checks now pin the new workflow and exact scope restriction.
+The historical invocation hash and deadline assertions still pass. The
+final frozen-install regression passed all 6,873 unit and 41 HTTP tests.
+Prisma schema validation, build, formatting, documentation, lint and
+typecheck passed.
+
+| Local evidence             | SHA-256                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| Single-runner contract RED | `1da48eebbaa92b38a6fa177ac5169cf70fad97450861fa759b9e1b78b78c20c5` |
+| Focused regression         | `9eb2f7b91eb6b84ea6561c5ce8239cdede6a0027d0748e77e1d0c2eb7036f159` |
+| First full unit run        | `908c3f92d1114f398bfb74e6f4d6a8a6103c841faefcda059bbd49b36f3e4b44` |
+| Final unit                 | `f79bdbd2d5e98ebcdf46b40ff8bea6cf433c4e0c77d34847b8126ba294126cd7` |
+| Final HTTP                 | `83750d1095a1950683643d553f05babb8a743f0376eeef0fc23d09e7a62ed102` |
+
+Docker was unavailable on the local host. Completion of both hosted
+matrix legs inside the original window still needs independent CI.
+BLOCK 1 stays on HOLD.
+
 ## BLOCK 1 independent CI and migration 83 reset — 10 December 2026
 
 [Draft PR #81](https://github.com/dendenden-boop/tradeGPTbot/pull/81) tests

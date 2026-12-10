@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { format, resolveConfig } from 'prettier';
 import { expect, it } from 'vitest';
 import { beforePaperAttemptJournal } from './paper-attempt-journal-legacy.mjs';
+import { beforeOwnerWindowPartition } from './paper-postexecution-migration-legacy.mjs';
 import { beforePublicMarketWriters } from './public-market-fixture-legacy.mjs';
 import { beforePreparedExecutionSource } from './prepared-execution-source-legacy.mjs';
 const path = 'packages/database/test/paper-admission.integration.test.ts';
@@ -195,10 +196,18 @@ it('retains the whole native runner, all owner/cohort assertions and1020s/480s/9
   expect(
     createHash('sha256')
       .update(
-        await format(legacyIntegrationProof(text('scripts/integration-proof.mjs')), {
-          ...(await resolveConfig('scripts/integration-proof.mjs')),
-          filepath: 'scripts/integration-proof.mjs',
-        }),
+        await format(
+          legacyIntegrationProof(
+            beforeOwnerWindowPartition(
+              'scripts/integration-proof.mjs',
+              text('scripts/integration-proof.mjs'),
+            ),
+          ),
+          {
+            ...(await resolveConfig('scripts/integration-proof.mjs')),
+            filepath: 'scripts/integration-proof.mjs',
+          },
+        ),
       )
       .digest('hex'),
   ).toBe('0b5859334fc36a31c68211e1bee7e26fbd487644d5621c16a0f6a5b5846f596e');

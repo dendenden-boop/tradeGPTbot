@@ -49,7 +49,11 @@ it('database acceptance parent leaves bounded owner/upgrade room beyond aggregat
   const authJob = workflow.slice(workflow.indexOf('  auth:'), workflow.indexOf('  smoke:'));
   expect(nativeJob).toContain('timeout-minutes: 20');
   expect(nativeJob).toContain('run: pnpm test:integration --proof=cohorts');
-  expect(nativeJob).toContain('run: pnpm test:integration --proof=owners');
+  expect(nativeJob).toContain('run: pnpm test:integration --proof="$CTP_OWNER_PROOF"');
+  expect(nativeJob.match(/proof: owner-(?:suites|upgrades)/gu)).toEqual([
+    'proof: owner-suites',
+    'proof: owner-upgrades',
+  ]);
   expect(
     nativeJob.match(/CTP_NATIVE_WINDOW: \$\{\{ needs.native-window.outputs.window \}\}/gu),
   ).toHaveLength(2);
