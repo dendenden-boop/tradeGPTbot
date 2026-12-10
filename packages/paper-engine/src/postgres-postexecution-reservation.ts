@@ -17,7 +17,7 @@ import {
   marketSnapshotReceiptSchema,
   marketTradePublicationSchema,
 } from '@ctp/market-data';
-import { canonical, holdSchema, reducePortfolio } from '@ctp/portfolio';
+import { canonical, eventSchema, holdSchema, reducePortfolio, stateSchema } from '@ctp/portfolio';
 import { intersectRiskLimits, policyHeadSchema, riskEvaluationInputSchema } from '@ctp/risk-engine';
 import { z } from 'zod';
 import { openPaperAdmissionDatabase } from './admission-database.js';
@@ -260,6 +260,35 @@ type Receipt = z.infer<typeof receiptSchema>;
 type Proof = Omit<z.infer<typeof written>, 'kind'>;
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const requestSchema = z.strictObject({ key, source: z.unknown(), target: z.unknown() });
+const releaseRequestSchema = requestSchema.extend({ releaseKey: key });
+const releaseReply = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('MISSING'), selector: z.unknown() }),
+  z.strictObject({
+    kind: z.literal('RELEASED'),
+    selector: z.unknown(),
+    receipt: z.strictObject({
+      reason: z.enum(['RISK_EXPIRED', 'NOT_SENT', 'UNKNOWN_NO_COMMIT']),
+      causeEventId: uuid.nullable(),
+      eventId: uuid,
+      reservationId: uuid,
+      holdId: uuid,
+      bookId: uuid,
+      orderId: uuid,
+      intentId: uuid,
+      releasedAt: timestampSchema,
+      revision: bookReference.shape.revision,
+      bookHash: digest,
+    }),
+    portfolio: z.strictObject({
+      before: stateSchema,
+      event: eventSchema,
+      afterText: z.string().min(1).max(1048576),
+      revision: bookReference.shape.revision,
+      previousHash: digest,
+      previousWatermark: proof.watermark.extend({ unknown: z.boolean() }),
+    }),
+  }),
+]);
 const journalRequestSchema = requestSchema.extend({ preparationKey: key });
 const startRequestSchema = journalRequestSchema.extend({ startKey: key });
 const unknownRequestSchema = startRequestSchema.extend({ unknownKey: key });
@@ -339,6 +368,72 @@ function requireReceipt(receipt: Receipt, key: string, { target }: PaperCurrentO
     BigInt(receipt.revision) > BigInt(Number.MAX_SAFE_INTEGER)
   )
     fail();
+}
+
+function decodeTerminalRelease(
+  raw: unknown,
+  request: PaperCurrentOrderRiskRequest,
+  key: string,
+  releaseKey: string,
+  read: boolean,
+) {
+  const packet = releaseReply.parse(raw);
+  const { authorization: _authorization, ...source } = request.source;
+  void _authorization;
+  if (canonical(packet.selector) !== canonical({ key, releaseKey, source, target: request.target }))
+    fail();
+  if (packet.kind === 'MISSING') {
+    if (!read) fail();
+    return null;
+  }
+  const { receipt, portfolio: p } = packet;
+  const { event, previousWatermark, before } = p;
+  const owner = request.source.admission.binding;
+  const resolved = receipt.reason === 'UNKNOWN_NO_COMMIT';
+  const old = before.holds.find((entry) => entry.id === receipt.holdId);
+  const now = Date.now();
+  if (
+    receipt.orderId !== request.target.orderId ||
+    receipt.intentId !== request.target.intentId ||
+    (receipt.reason === 'RISK_EXPIRED') !== (receipt.causeEventId === null) ||
+    before.binding.tenantId !== owner.tenantId ||
+    before.binding.accountId !== owner.accountId ||
+    before.binding.mode !== 'PAPER' ||
+    before.binding.connectionId !== null ||
+    before.binding.externalAccountId !== owner.externalAccountId ||
+    before.binding.walletId !== 'paper-initial:' + receipt.bookId ||
+    !sameMarketScope(before.binding.scope, owner.profile) ||
+    BigInt(p.revision) + 1n !== BigInt(receipt.revision) ||
+    BigInt(receipt.revision) > BigInt(Number.MAX_SAFE_INTEGER) ||
+    hash(canonical(before)) !== p.previousHash ||
+    event.type !== 'RELEASE' ||
+    event.id !== receipt.eventId ||
+    event.resolved !== resolved ||
+    event.holdId !== receipt.holdId ||
+    event.timestamp !== receipt.releasedAt ||
+    event.timestamp > now ||
+    event.timestamp <= previousWatermark.timestamp ||
+    previousWatermark.unknown !== resolved ||
+    !old ||
+    old.reflected ||
+    old.status !== (resolved ? 'UNKNOWN' : 'RESERVED') ||
+    previousWatermark.fingerprint !== hash(canonical({ type: 'COMMITMENT', hold: old }))
+  )
+    fail();
+  const after = reducePortfolio(before, event, {
+    now: () => now,
+    holdWatermark: previousWatermark,
+  });
+  if (
+    after.ignored ||
+    after.postings.length ||
+    !after.holdWatermark?.released ||
+    after.holdWatermark.unknown ||
+    canonical(after.state) !== p.afterText ||
+    hash(p.afterText) !== receipt.bookHash
+  )
+    fail();
+  return immutable(receipt);
 }
 
 function decodeBasis(
@@ -1225,12 +1320,55 @@ export async function createPostgresPaperPostexecutionReservation(options: unkno
     });
   }
 
+  async function terminalRelease(
+    raw: Request & { readonly releaseKey: string },
+    io: PaperFundingIo,
+    read: boolean,
+  ) {
+    const parsed = releaseRequestSchema.safeParse(raw);
+    if (!parsed.success) throw Error('PAPER_ADMISSION_INPUT');
+    const { releaseKey, ...selector } = parsed.data;
+    const { key, request } = lookup(selector);
+    return database.transaction(request.source.admission.binding.tenantId, io, async (sql) => {
+      const { rows } = await sql.query<{ result: unknown }>(
+        read
+          ? 'SELECT ctp_paper.reconcile_admission($1::jsonb) AS result'
+          : 'SELECT ctp_paper.evaluate_and_reserve($1::jsonb) AS result',
+        [
+          canonical({
+            kind: 'PAPER_SUCCESSOR_EXECUTION_RELEASE',
+            key,
+            releaseKey,
+            source: request.source,
+            target: request.target,
+          }),
+        ],
+      );
+      try {
+        if (rows.length !== 1) fail();
+        validatePaperCurrentRiskJson(rows[0]!.result);
+        return decodeTerminalRelease(rows[0]!.result, request, key, releaseKey, read);
+      } catch {
+        fail();
+      }
+    });
+  }
+
   return Object.freeze({
     async reserve(request: Request, io: PaperFundingIo): Promise<Readonly<Receipt>> {
       return (await operate(request, io, false)) ?? fail();
     },
     read(request: Request, io: PaperFundingIo) {
       return operate(request, io, true);
+    },
+    async releaseUnexecutedSuccessor(
+      raw: Request & { readonly releaseKey: string },
+      io: PaperFundingIo,
+    ) {
+      return (await terminalRelease(raw, io, false)) ?? fail();
+    },
+    readSuccessorRelease(raw: Request & { readonly releaseKey: string }, io: PaperFundingIo) {
+      return terminalRelease(raw, io, true);
     },
     /** Historical preparation input only. Current eligibility is checked separately. */
     async readPreparationBasis(raw: Request, io: PaperFundingIo) {

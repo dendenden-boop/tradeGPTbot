@@ -236,6 +236,18 @@ function legacyNativeRunner(source) {
 }
 
 function legacyIntegrationProof(source) {
+  // The separate successor source proof test pins both new predicates.
+  // Reconstruct only their reviewed additive block for this historical hash.
+  const successorEvidence = [
+    "    report.paperSuccessorExecutionSourceUpgradePreserved !== (mode === 'auth' ? undefined : true) ||",
+    '    report.paperSuccessorExecutionSourceResetValidated !==',
+    "      (mode === 'auth' || mode === 'owners' ? undefined : true) ||",
+    '',
+  ].join('\n');
+  if (source.split(successorEvidence).length !== 2) {
+    throw new Error('LEGACY_PROOF_SUCCESSOR_EVIDENCE_RECONSTRUCTION');
+  }
+  source = source.replace(successorEvidence, '');
   // The new scope-specific report branches are additive. Reconstruct the old
   // admission predicates exactly; the hash below still pins every legacy path.
   const start = source.indexOf("    (mode === 'auth' && report.tests !== undefined)");

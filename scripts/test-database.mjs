@@ -43,6 +43,10 @@ import {
   verifyPaperSuccessorExecutionCommitStorage,
   verifyPaperSuccessorExecutionCommitUpgrade,
 } from './paper-successor-execution-commit-upgrade.mjs';
+import {
+  verifyPaperSuccessorTerminalReleaseStorage,
+  verifyPaperSuccessorTerminalReleaseUpgrade,
+} from './paper-successor-terminal-release-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -295,6 +299,7 @@ const expectedMigrations = [
   '202612080002_paper_successor_execution_source',
   '202612090001_paper_postexecution_reauthorization',
   '202612090002_paper_successor_execution_commit',
+  '202612100001_paper_successor_terminal_release',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -5168,6 +5173,43 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
     );
   }
 
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-upgrade-seed.json',
+      1,
+      55,
+      '^phase13 terminal seed ',
+    );
+  }
+  const beforeTerminalRelease = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[82]),
+    path.join(paperMigrations, expectedMigrations[82]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorTerminalReleaseUpgrade(paperUpgrade, beforeTerminalRelease);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorTerminalReleaseUpgrade(paperUpgrade, beforeTerminalRelease);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-tests.json',
+      3,
+      55,
+      '^phase13 successor terminal (?:NOT_SENT|RISK_EXPIRED|unresolved handoff)',
+    );
+    await runSuccessorFixture(
+      'vitest.successor-terminal.config.ts',
+      'test-results/paper-successor-terminal-release-unknown-tests.json',
+      2,
+      55,
+      '^phase13 successor terminal UNKNOWN_',
+    );
+  }
+
   // Restore a genuinely populated published-19 format before applying any
   // lifecycle migration. The acceptance fixture uses actual atomic issuance;
   // neither its certificates nor its reservations are empty placeholders.
@@ -5739,6 +5781,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
   await verifyPaperPostexecutionStartOriginReset(admissionReset, false);
   await verifyPaperSuccessorExecutionCommitStorage(admissionReset, false);
+  await verifyPaperSuccessorTerminalReleaseStorage(admissionReset, false);
   await verifyPaperPostexecutionReauthorizationStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
@@ -6057,6 +6100,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
   await verifyPaperPostexecutionStartOriginReset(reset, false);
   await verifyPaperSuccessorExecutionCommitStorage(reset, false);
+  await verifyPaperSuccessorTerminalReleaseStorage(reset, false);
   await verifyPaperPostexecutionReauthorizationStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH

@@ -129,6 +129,15 @@ Migration 82 must start with an empty owner-managed activation table and keep
 the one-use claim private. Readback of a committed result must survive removal
 of activation, permission refresh and restart without taking another claim.
 
+Migration 83 must derive the release cause from server records under the
+same admission locks as execution. Its terminal receipt and the exact
+Portfolio hold tombstone must commit together. The release must leave
+Order, balances, fills, fees and the monetary ledger unchanged. Preserve
+the original risk reservation as sealed history. The release receipt and
+hold tombstone record the authoritative terminal outcome and fence further
+execution for that reservation. Provide exact readback after a lost
+COMMIT reply, with current authorization and without replaying the write.
+
 ## Historical restricted-owner acceptance checkpoint
 
 The [restricted-owner acceptance correction](owner-writer-acceptance.md) is

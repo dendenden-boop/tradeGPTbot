@@ -1,5 +1,88 @@
 # PHASE 13 verification
 
+## BLOCK 1 terminal release and exact recovery — 10 December 2026
+
+Starting HEAD `84a2518f8002344c63aaabc6c03af8f37c87b931`. A PostgreSQL RED
+on migration 82 created a genuine `NOT_SENT` successor with a retained
+hold. The missing release route returned `PAPER_ADMISSION_INPUT`. The
+test expected an exact terminal receipt and one Portfolio release.
+RED report SHA-256
+`effcf1bdd2314b208206e6dd7e9f5ef59ecdc5a3a637a3bf03c931f5cb7c6b19`.
+
+[Migration 83](../../packages/database/prisma/migrations/202612100001_paper_successor_terminal_release/migration.sql)
+reuses the current authorization and admission locks. It derives the outcome
+from database-observed Risk expiry before handoff, the durable `NOT_SENT`
+record, or one of the durable `UNKNOWN` records with the absence of any
+execution claim, commit or order accounting evidence under those locks.
+An unresolved handoff retains its hold. The immutable release receipt,
+Portfolio tombstone, book revision, evidence and outbox commit together.
+Balances, fills, fees and the monetary ledger remain unchanged. Runtime
+roles have no direct table access. Seven private guards fence future
+execution for the released reservation.
+
+Native PostgreSQL 17.11 with `fsync=on` passed all five scenarios on a
+fresh schema through migration 83. The JSON report SHA-256 is
+`ce41855c6cbc79bd01dca488552d482c73a49a5101128d9379052215f5332645`.
+The first populated run passed the cases in 90.89 seconds, above the
+90-second harness limit. Its compiled restart probe submitted five
+simultaneous calls to a port that permits four and correctly returned
+`PAPER_ADMISSION_BUSY`. The harness now runs the same five cases as two
+groups under the original deadline. Its restart probe reads each saved
+receipt in sequence through the same bounded port.
+
+A subsequent run hit the original Risk expiry during the AFTER_START
+fixture. The fixture now commits PREPARE and the handoff request in one
+bounded setup transaction, before the separate START transaction. The
+Risk lease and process time limits stayed unchanged. The failed report
+SHA-256 is `bea4584cd3c44219dec72bfdbb9b2c76455c46afbd6d1c533d8f2a40ecac2598`.
+
+The final populated 82→83 upgrade and redeploy preserved existing rows,
+routine identities, ACLs and restricted ownership. The compiled port
+released the actual `NOT_SENT` hold recorded on migration 82. The
+three non-UNKNOWN cases passed in 50.05 seconds, and the two UNKNOWN
+cases passed in 38.85 seconds. Both groups kept the 90-second limit.
+The proxy dropped one reply for a real terminal release COMMIT. Exact
+readback recovered the original receipt and the hold stayed released
+with no monetary effect. Duplicate keys replayed the original receipt,
+conflicting keys and a new execution were rejected, and the unresolved
+handoff retained its hold. A physical PostgreSQL restart preserved all
+five compiled readbacks and the captured database state.
+
+| Native evidence                             | SHA-256                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| Populated seed                              | `d64a4eaf0469131c593cb0f1ef8fa515f8307edbc9e627d7a2c079f84ea04dc2` |
+| NOT_SENT, expiry, unresolved handoff        | `c6ea05698c6e58a83f1ee8ad0fb34138faa22ff3fa03d18223e5ca86a1378cbb` |
+| Both UNKNOWN cases and lost terminal COMMIT | `dedb7b0c8dcbe07c46db7a2fd30ff5131731b9b3914bce2daab8a8ce8b69d9fa` |
+| Upgrade, redeploy and physical restart log  | `0110ffdbc7f20e49f80dfbaaca5c1e9ddb3d5d0250977c5fb2fdbe106fd0b17f` |
+
+The initial local full unit run recorded 6,842 passes and 11 failures.
+The historical harness check missed the already reviewed migration 80
+proof predicates during reverse reconstruction. The new release test
+also matched the existing execution writer body outside the release
+function. The original historical digest remains pinned and the release
+test now checks its exact write set. The four affected contract and
+proof suites passed all 76 cases. Five progress cases passed with Vite
+cache access through the shared dependency junction. Five dependency
+security cases passed using a separate frozen install from the existing
+lockfile with lifecycle scripts disabled. The initial full report
+SHA-256 is `16d1b02b6a2bbce01ed00c70268a24798f30687aac57f7471e344f8df4c8bac6`.
+
+The first frozen-install run passed 6,846 unit tests and exposed seven
+seed CLI checks that require the compiled Prisma client. The normal
+CI order with Prisma schema validation and the full workspace build
+restored that prerequisite. The final frozen-install run passed all
+6,853 unit tests in 377 files and all 41 HTTP tests. Repository format,
+documentation, lint and typecheck passed locally.
+
+| Final local regression | SHA-256                                                            |
+| ---------------------- | ------------------------------------------------------------------ |
+| Unit                   | `57665fb6af0bd2d2679f9b29bdb374889dba4fe4a6d51b5b26d817a64b85be26` |
+| HTTP                   | `caead5f0ca7b4bc17b0d6d0d9cfed19005c64a324d485795deb08e4bc18f8d85` |
+
+BLOCK 1 has local native PostgreSQL evidence and remains on HOLD for
+independent CI. PHASE 13 remains IN_PROGRESS. PAPER/LIVE financial
+dispatch and positive native collateral credit remain disabled.
+
 ## BLOCK 1 gated successor writer — 9 December 2026
 
 Starting HEAD `9682291a02b49e6820043c28bd7b1194dd77a9bf`. The native RED on

@@ -521,8 +521,17 @@ RLS and deny the runtime role direct access. There is no standalone staging
 route. A successful write consumes the unique attempt and reservation claim
 in the same transaction as the accounting, and a replay checks current
 authorization before reading the exact existing result. The private port
-has no application dispatch registration. Terminal release without execution,
-continuation after partial fills and independent CI remain acceptance work.
+has no application dispatch registration.
+
+[Migration 83](../../packages/database/prisma/migrations/202612100001_paper_successor_terminal_release/migration.sql)
+ties a terminal release to the exact original reservation and durable
+evidence. It accepts database-observed expiry before handoff, durable
+`NOT_SENT`, or a durable `UNKNOWN` with no execution claim or accounting
+effects under the admission lock. An unresolved handoff retains its hold.
+The terminal receipt and Portfolio tombstone commit together and fence
+further execution. The original risk reservation remains sealed history.
+An exact readback needs current authorization and makes no monetary write.
+Continuation after partial fills and independent CI remain acceptance work.
 PAPER/LIVE financial dispatch and positive native collateral credit remain
 disabled.
 
