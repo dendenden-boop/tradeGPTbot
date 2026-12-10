@@ -149,8 +149,9 @@ function verifyCommit(packet: CommittedPacket, request: PaperSuccessorExecutionR
   return immutable({ kind: 'COMMITTED' as const, receipt: r });
 }
 
-/** Private fixed-RPC adapter. Dispatch composition and package exports do not
- * use it. An uncertain COMMIT is reconciled only by an explicit read. */
+/** Private server entrypoint for the gated successor writer. PostgreSQL
+ * grants and consumes the claim in the accounting transaction. Recovery after
+ * an uncertain COMMIT uses an explicit read without consuming a new claim. */
 export async function createPostgresPaperSuccessorExecutionCommitter(options: unknown) {
   const database = await openPaperAdmissionDatabase(options);
   async function run(raw: PaperSuccessorExecutionRequest, io: PaperFundingIo, read: boolean) {

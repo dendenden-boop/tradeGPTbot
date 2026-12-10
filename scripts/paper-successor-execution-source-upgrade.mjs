@@ -5,7 +5,7 @@ const helpers = ['derive_successor_execution_effects', 'successor_execution_sour
 const route =
   " IF p->>'kind'='PAPER_SUCCESSOR_EXECUTION_SOURCE_READ' THEN RETURN ctp_paper.successor_execution_source(p); END IF;\n";
 
-export async function verifyPaperSuccessorExecutionSourceStorage(db, nonBypass) {
+export async function verifyPaperSuccessorExecutionSourceStorage(db, nonBypass, readOnly = true) {
   const { rows: routines } = await db.query(
     `SELECT p.proname,p.proowner::text owner,p.prosecdef,p.provolatile,p.proconfig,
      NOT (r.rolsuper OR r.rolbypassrls) AS non_bypass,
@@ -36,6 +36,7 @@ export async function verifyPaperSuccessorExecutionSourceStorage(db, nonBypass) 
     if (nonBypass) assert.equal(routine.non_bypass, true);
   }
   assert.equal(routines[0].provolatile, 'i');
+  if (!readOnly) return;
   const { rows } = await db.query(`SELECT
     to_regclass('ctp_paper.successor_execution_stage') IS NULL AS stage_absent,
     to_regprocedure('ctp_paper.stage_successor_execution(jsonb)') IS NULL AS stage_helper_absent,

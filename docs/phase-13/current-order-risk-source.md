@@ -514,11 +514,17 @@ response. Callers receive the immutable receipt after COMMIT. A lost COMMIT
 response returns an uncertain error. The separate read can recover the original
 receipt after the market evidence expires without repeating the write.
 
-This fixture covers one eligible fill path. The port has no package export or
-dispatch registration. The SQL execution route remains test-only. Its
-production migration, continuation after partial fills, and independent CI
-remain acceptance work. PAPER/LIVE financial dispatch and positive native
-collateral credit remain disabled.
+The fixture proved one eligible fill path. [Migration 82](../../packages/database/prisma/migrations/202612090002_paper_successor_execution_commit/migration.sql)
+installs this writer behind the existing restricted server RPC. It seeds
+no enabled accounts. Both the activation and claim tables use forced tenant
+RLS and deny the runtime role direct access. There is no standalone staging
+route. A successful write consumes the unique attempt and reservation claim
+in the same transaction as the accounting, and a replay checks current
+authorization before reading the exact existing result. The private port
+has no application dispatch registration. Terminal release without execution,
+continuation after partial fills and independent CI remain acceptance work.
+PAPER/LIVE financial dispatch and positive native collateral credit remain
+disabled.
 
 ## Acceptance boundary
 

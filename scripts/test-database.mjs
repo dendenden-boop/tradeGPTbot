@@ -34,14 +34,15 @@ import {
   verifyPaperPostexecutionStartOriginReset,
   verifyPaperPostexecutionStartOriginUpgrade,
 } from './paper-postexecution-start-origin-upgrade.mjs';
-import {
-  verifyPaperSuccessorExecutionSourceStorage,
-  verifyPaperSuccessorExecutionSourceUpgrade,
-} from './paper-successor-execution-source-upgrade.mjs';
+import { verifyPaperSuccessorExecutionSourceUpgrade } from './paper-successor-execution-source-upgrade.mjs';
 import {
   verifyPaperPostexecutionReauthorizationStorage,
   verifyPaperPostexecutionReauthorizationUpgrade,
 } from './paper-postexecution-reauthorization-upgrade.mjs';
+import {
+  verifyPaperSuccessorExecutionCommitStorage,
+  verifyPaperSuccessorExecutionCommitUpgrade,
+} from './paper-successor-execution-commit-upgrade.mjs';
 // BEGIN WRITER OWNER PARTITIONS IMPORT
 import { performance } from 'node:perf_hooks';
 import { prepareWriterOwnerClone, runWriterOwnerSuite } from './writer-owner-suite.mjs';
@@ -293,6 +294,7 @@ const expectedMigrations = [
   '202612080001_paper_postexecution_start_origin',
   '202612080002_paper_successor_execution_source',
   '202612090001_paper_postexecution_reauthorization',
+  '202612090002_paper_successor_execution_commit',
   // END PAPER CURRENT ORDER RISK MIGRATION
   // END PAPER CURRENT RISK MARKET MIGRATION
   // END PAPER CURRENT RISK MIGRATION
@@ -5112,7 +5114,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       'vitest.successor-execution-source.config.ts',
       'test-results/paper-successor-execution-source-deployed-tests.json',
       1,
-      68,
+      72,
       '^phase13 migrated successor source reads one eligible execution without enabling the writer$',
     );
   }
@@ -5135,6 +5137,34 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
       1,
       52,
       '^phase13 successor basis authorization rotation recovers the same ACTIVE hold after both authorization epochs rotate$',
+    );
+  }
+
+  const beforeSuccessorCommit = await capturePaperExecutionStartUpgrade(paperUpgrade);
+  await cp(
+    path.join(workspace, 'packages/database/prisma/migrations', expectedMigrations[81]),
+    path.join(paperMigrations, expectedMigrations[81]),
+    { recursive: true },
+  );
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionCommitUpgrade(paperUpgrade, beforeSuccessorCommit);
+  await migrate(databases[4], paperConfig, true);
+  await verifyPaperSuccessorExecutionCommitUpgrade(paperUpgrade, beforeSuccessorCommit);
+
+  if (proof.mode !== 'cohorts') {
+    await runSuccessorFixture(
+      'vitest.successor-execution-source.config.ts',
+      'test-results/paper-successor-execution-commit-deployed-tests.json',
+      3,
+      72,
+      '^phase13 deployed successor writer denies|^phase13 successor execution source commits one eligible',
+    );
+    await runSuccessorFixture(
+      'vitest.successor-execution-source.config.ts',
+      'test-results/paper-successor-execution-commit-blocked-tests.json',
+      4,
+      72,
+      '^phase13 deployed successor writer (?:with expired Risk|respects|outer rollback)|^phase13 successor execution source rejects an AFTER_START ambiguity',
     );
   }
 
@@ -5708,7 +5738,7 @@ export default defineConfig({schema:${JSON.stringify(path.join(workspace, 'packa
   await verifyPaperPostexecutionPreparedStorage(admissionReset, false);
   await verifyPaperPostexecutionStartAmbiguityStorage(admissionReset, false);
   await verifyPaperPostexecutionStartOriginReset(admissionReset, false);
-  await verifyPaperSuccessorExecutionSourceStorage(admissionReset, false);
+  await verifyPaperSuccessorExecutionCommitStorage(admissionReset, false);
   await verifyPaperPostexecutionReauthorizationStorage(admissionReset, false);
   // END PAPER CURRENT RISK RESET_UPGRADE
   // END PAPER HISTORICAL INVENTORY RESET_UPGRADE
@@ -6026,7 +6056,7 @@ async function resetDatabaseProof(fresh) {
   await verifyPaperPostexecutionPreparedStorage(reset, false);
   await verifyPaperPostexecutionStartAmbiguityStorage(reset, false);
   await verifyPaperPostexecutionStartOriginReset(reset, false);
-  await verifyPaperSuccessorExecutionSourceStorage(reset, false);
+  await verifyPaperSuccessorExecutionCommitStorage(reset, false);
   await verifyPaperPostexecutionReauthorizationStorage(reset, false);
   // END PAPER CURRENT RISK RESET_FRESH
   // END PAPER HISTORICAL INVENTORY RESET_FRESH

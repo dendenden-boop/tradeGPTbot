@@ -125,6 +125,9 @@ START, reservation and trade. Before claiming, it must recheck current
 authorization, policy, market, controls, expiry and ambiguity barriers. The
 claim, Order, fills, fees, ledger and Portfolio collateral must commit
 together. Default deploy must leave financial PAPER/LIVE dispatch disabled.
+Migration 82 must start with an empty owner-managed activation table and keep
+the one-use claim private. Readback of a committed result must survive removal
+of activation, permission refresh and restart without taking another claim.
 
 ## Historical restricted-owner acceptance checkpoint
 

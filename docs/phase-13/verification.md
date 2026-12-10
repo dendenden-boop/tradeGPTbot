@@ -1,5 +1,49 @@
 # PHASE 13 verification
 
+## BLOCK 1 gated successor writer — 9 December 2026
+
+Starting HEAD `9682291a02b49e6820043c28bd7b1194dd77a9bf`. The native RED on
+migration 81 reached a genuine START and rejected the missing commit route
+with `PAPER_ADMISSION_INPUT`. The test expected the deployed route to fail
+closed with `PAPER_ADMISSION_UNSUPPORTED` while disabled. RED report SHA-256
+`804011580054913ef25d41b45b1a0af7f88009406760bde400dc7b574b190917`.
+
+[Migration 82](../../packages/database/prisma/migrations/202612090002_paper_successor_execution_commit/migration.sql)
+installs the proven PostgreSQL writer behind an empty, owner-managed
+activation table. The one-use claim is private and tied to the exact
+START, reservation and trade. Both tables enforce tenant RLS. A claim and
+the Order, Portfolio, fills, fees, ledger and collateral changes commit in
+one transaction. Current ownership and permission epochs gate readback even
+after activation is removed. Existing application dispatch stays disabled.
+
+On native Windows PostgreSQL 17.11 with `fsync=on`, the populated 81→82
+upgrade and redeploy passed under a non-bypass owner, preserving existing
+rows, ACLs and routine identities. Three native cases verified the empty
+activation gate, an acknowledged COMMIT and a physically dropped COMMIT
+reply. A second key could not reuse the same attempt. Both compiled receipts
+were recovered unchanged after activation removal and a physical PostgreSQL
+restart. The native report and server log SHA-256 values are
+`e794a265fe1f210a759736b3f695e3001f04fb24c58a82070fd06075fa15d6d4` and
+`78faba5d162db5437e8afb799e878ac2ea83f49820173b3095fb7a09dea10920`.
+Earlier native runs reached the original Risk or test deadline. The final
+probe moved seed work to its existing bounded setup hook and combined START
+and transaction provenance readback in the same SQL round trip. It retained
+the application deadlines and all financial assertions.
+
+Three separate native cases verified that expired Risk, durable `NOT_SENT`
+and `UNKNOWN` block an activated writer while preserving the observed
+financial state. That report SHA-256 is
+`8a9b1e1691f7e5e7528b4ff5246d9aa3e826e0c0d2131ba978e63ef1aec5364b`.
+An explicit outer rollback after the RPC returned its result left the
+claim, Order, Portfolio, fills, fees and ledger unchanged. The reader
+returned `MISSING` for the rolled-back execution key. Rollback report
+SHA-256 `960d63bd560f5b703d2e151bbf7083e1b443723773df5b03c744e56753970f26`.
+The final targeted regression passed 3,064 tests in 130 files.
+
+The terminal release without execution and definitive no-commit recovery
+still require a durable forward fence and atomic release. Independent
+GitHub CI remains open. BLOCK 1 and PHASE 13 remain IN_PROGRESS.
+
 ## BLOCK 1 reservation reauthorization — 9 December 2026
 
 Starting HEAD `aa2b91a4e11c3ebd3d97762c117d02a5beb15567`. A unit RED
